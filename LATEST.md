@@ -1,3 +1,5 @@
+## v3.14.1: same as v3.14, re-released immutable for KernelSU Modules listing. No code changes.
+
 ## v3.14: pinch zoom, detection and status — fixed for everyone, plus Fix TouchGuard
 
 Pinch-zoom at a limit of 2 used to wander on all devices. It was not a
