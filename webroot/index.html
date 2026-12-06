@@ -553,6 +553,9 @@ input[type="range"]::-webkit-slider-thumb {
     <symbol id="n-tune-o" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6.5h7.5M16.5 6.5H20M4 12h2.5M11.5 12H20M4 17.5h9M18 17.5h2"/><circle cx="14" cy="6.5" r="2.5"/><circle cx="9" cy="12" r="2.5"/><circle cx="15.5" cy="17.5" r="2.5"/></symbol>
     <symbol id="n-tune-f" viewBox="0 0 24 24"><path d="M4 6.5h7M17 6.5H20M4 12h2M12 12H20M4 17.5h8.5M18.5 17.5H20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="14" cy="6.5" r="3.2" fill="currentColor"/><circle cx="9" cy="12" r="3.2" fill="currentColor"/><circle cx="15.5" cy="17.5" r="3.2" fill="currentColor"/></symbol>
 
+    <symbol id="n-fix-o" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a4.5 4.5 0 0 0-6 6L3.5 17.5a2.1 2.1 0 0 0 3 3l5.2-5.2a4.5 4.5 0 0 0 6-6L14.5 12l-2.5-2.5 2.7-3.2Z"/></symbol>
+    <symbol id="n-fix-f" viewBox="0 0 24 24" fill="currentColor"><path d="M14.7 6.3a4.5 4.5 0 0 0-6 6L3.5 17.5a2.1 2.1 0 0 0 3 3l5.2-5.2a4.5 4.5 0 0 0 6-6L14.5 12l-2.5-2.5 2.7-3.2Z"/></symbol>
+
     <symbol id="n-theme-o" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17Z" fill="currentColor"/></symbol>
     <symbol id="n-theme-f" viewBox="0 0 24 24"><path d="M12 2.5a9.5 9.5 0 0 1 0 19Z" fill="currentColor"/><path d="M12 2.5a9.5 9.5 0 0 0 0 19Z" fill="currentColor" opacity="0.38"/></symbol>
 
@@ -750,6 +753,21 @@ input[type="range"]::-webkit-slider-thumb {
       </div>
     </section>
 
+    <!-- ================= FIX ================= -->
+    <section class="page" id="page-fix" data-page="fix" hidden>
+      <h3 class="section-title" style="margin-top:6px">Fix TouchGuard</h3>
+      <div class="surface about-card">
+        <p>If TouchGuard is not detecting touch, the status says off when it is on, or touches feel wrong, run this. It finds your touchscreen, checks the binary, settings, supervisor and virtual touchscreen, fixes what it can, and starts the filter again — no reboot needed in most cases.</p>
+        <button class="btn primary" id="btn-fix-run" style="width:100%">Find &amp; Fix TouchGuard</button>
+        <div id="fix-result" style="margin-top:12px" hidden></div>
+        <div id="fix-steps" style="margin-top:12px"></div>
+        <div style="display:flex;gap:8px;margin-top:12px">
+          <button class="btn" id="btn-fix-restart">Restart filter</button>
+          <button class="btn" id="btn-fix-logs">Open logs</button>
+        </div>
+      </div>
+    </section>
+
     <!-- ================= ABOUT ================= -->
     <section class="page" id="page-about" data-page="about" hidden>
       <div class="surface about-card">
@@ -789,6 +807,9 @@ input[type="range"]::-webkit-slider-thumb {
     <button class="nav-item" data-page="tune">
       <span class="ico"><svg class="ic ic-o" aria-hidden="true"><use href="#n-tune-o"/></svg><svg class="ic ic-f" aria-hidden="true"><use href="#n-tune-f"/></svg></span>Tune
     </button>
+    <button class="nav-item" data-page="fix">
+      <span class="ico"><svg class="ic ic-o" aria-hidden="true"><use href="#n-fix-o"/></svg><svg class="ic ic-f" aria-hidden="true"><use href="#n-fix-f"/></svg></span>Fix
+    </button>
     <button class="nav-item" data-page="theme">
       <span class="ico"><svg class="ic ic-o" aria-hidden="true"><use href="#n-theme-o"/></svg><svg class="ic ic-f" aria-hidden="true"><use href="#n-theme-f"/></svg></span>Theme
     </button>
@@ -816,7 +837,7 @@ const THEME_META = {
   light:      { name: 'Light',               desc: 'Clean and bright' },
   system:     { name: 'System default',      desc: "Follows your phone's setting" },
 };
-const PAGES = ['home', 'logs', 'tune', 'theme', 'about'];
+const PAGES = ['home', 'logs', 'tune', 'fix', 'theme', 'about'];
 const $ = (id) => document.getElementById(id);
 
 /* ===================================================================
@@ -824,14 +845,21 @@ const $ = (id) => document.getElementById(id);
    It's typically async and resolves to {errno, stdout}, but a raw string
    is handled too in case a fork shapes it differently. (Unchanged.)
 =================================================================== */
+function shellExec() {
+  if (window.ksu && typeof window.ksu.exec === 'function') return window.ksu.exec.bind(window.ksu);
+  if (window.apatch && typeof window.apatch.exec === 'function') return window.apatch.exec.bind(window.apatch);
+  if (window.mmrl && typeof window.mmrl.exec === 'function') return window.mmrl.exec.bind(window.mmrl);
+  return null;
+}
 async function runShell(cmd) {
-  if (!window.ksu || typeof window.ksu.exec !== 'function') {
-    throw new Error('window.ksu.exec is not available in this WebView');
-  }
-  const result = await window.ksu.exec(cmd);
+  const exec = shellExec();
+  if (!exec) throw new Error('No root shell bridge is available in this WebView — open TouchGuard from your root manager');
+  const result = await exec(cmd);
   if (typeof result === 'string') return result;
   if (result && typeof result.stdout === 'string') return result.stdout;
-  return String(result);
+  if (result && typeof result.out === 'string') return result.out;
+  if (result && typeof result.stderr === 'string' && !result.stdout) return '';
+  return String(result == null ? '' : result);
 }
 function withDir(s) { return s.replace(/@M@/g, MODDIR); }
 
@@ -1106,6 +1134,7 @@ let busy = null, busyTimer = 0;
 // itself if a newer action happened meanwhile, instead of overwriting newer state with
 // an answer that was already outdated when it was asked for. (Fix from v3.8, kept.)
 let stateGeneration = 0;
+let statusSeq = 0;
 
 function setBusy(kind) {
   busy = kind; clearTimeout(busyTimer);
@@ -1113,28 +1142,43 @@ function setBusy(kind) {
   renderHome();
 }
 
+// v3.14 status, fixed for speed: pgrep first (instant, works with the
+// old binary too), pidfile second (one file read, works with the new
+// binary), virtual-device existence last (one grep). The previous v3.14
+// code scanned every process in /proc on every poll when the pidfile
+// was missing — and the pidfile IS missing on most installs, because
+// the bundled binary is still v3.13 and never writes one. That scan
+// took seconds per poll and made the whole page lag / stay blank.
 const STATUS_CMD = withDir([
   ': tg-status',
-  'M=@M@; L=$M/touchguard.log',
-  'P=$(pgrep -x touchguard | head -n 1); U=""',
-  'if [ -n "$P" ]; then set -- $(cat /proc/$P/stat 2>/dev/null); S=${22}; N=$(cut -d. -f1 /proc/uptime); [ -n "$S" ] && U=$((N - S / 100)); fi',
-  'echo "$(cat $M/max_fingers.conf 2>/dev/null)|$P|$([ -f $M/touchguard ] && echo 1 || echo 0)|$([ -f $M/enabled ] && echo 1 || echo 0)|$([ -f /data/local/tmp/touchguard_disable ] && echo 1 || echo 0)|$(grep -c "blocking until full release" $L 2>/dev/null)|$(grep -c "hiding it" $L 2>/dev/null)|$(grep -c "forcing clear" $L 2>/dev/null)|$(grep -c "starting touchguard on" $L 2>/dev/null)|$U|$(cat $M/verbose_log.conf 2>/dev/null)|$([ -f /data/local/tmp/touchguard_paused ] && echo 1 || echo 0)"',
+  'M=@M@; L=$M/touchguard.log; T=/data/local/tmp/touchguard.pid',
+  'P=$(pgrep -x touchguard 2>/dev/null | head -n 1); U=""',
+  'if [ -z "$P" ] && [ -f "$T" ]; then P=$(cat "$T" 2>/dev/null | tr -d " "); [ -n "$P" ] && grep -q touchguard /proc/$P/cmdline 2>/dev/null || P=""; fi',
+  'if [ -z "$P" ] && grep -lq "TouchGuard Virtual Touchscreen" /sys/class/input/input*/name 2>/dev/null; then P="virt"; fi',
+  'if [ -n "$P" ] && [ "$P" != "virt" ]; then S=$(awk "{print \\$22}" /proc/$P/stat 2>/dev/null); N=$(cut -d. -f1 /proc/uptime); [ -n "$S" ] && U=$((N - S / 100)); fi',
+  'echo "$(cat $M/max_fingers.conf 2>/dev/null)|$P|$([ -f $M/touchguard ] && echo 1 || echo 0)|$([ -f $M/enabled ] && echo 1 || echo 0)|$([ -f /data/local/tmp/touchguard_disable ] && echo 1 || echo 0)|$(tail -n 400 $L 2>/dev/null | grep -c "suppressed as excess finger")|$(tail -n 400 $L 2>/dev/null | grep -c "hiding it")|$(tail -n 400 $L 2>/dev/null | grep -c "forcing clear")|$(tail -n 400 $L 2>/dev/null | grep -c "starting touchguard on")|$U|$(cat $M/verbose_log.conf 2>/dev/null)|$([ -f /data/local/tmp/touchguard_paused ] && echo 1 || echo 0)"',
   'echo "@@"',
-  'grep -E "blocking until full release|hiding it|forcing clear|screen woke|EVIOCGRAB|cannot open|uinput|not found among|daemon exited|binary missing|TS_NAME|starting touchguard|disable flag|stuck touch" $L 2>/dev/null | tail -n 5',
+  'grep -E "suppressed as excess|hiding it|forcing clear|screen woke|EVIOCGRAB|cannot open|uinput|not found among|daemon exited|binary missing|TS_NAME|starting touchguard|disable flag|stuck touch" $L 2>/dev/null | tail -n 5',
 ].join('\n'));
 
+let statusInFlight = false;
 async function refreshStatus() {
+  if (statusInFlight) return; // never queue a second status poll behind a slow one
+  statusInFlight = true;
   const myGen = stateGeneration;
+  const mySeq = ++statusSeq;
   let raw;
   try {
     raw = await runShell(STATUS_CMD);
   } catch (e) {
-    if (myGen !== stateGeneration) return;
-    noBridge = !window.ksu;
+    statusInFlight = false;
+    if (myGen !== stateGeneration || mySeq !== statusSeq) return;
+    noBridge = !shellExec();
     S.error = e.message; S.loaded = true; renderHome();
     return;
   }
-  if (myGen !== stateGeneration) return; // a newer action started while this was in flight, discard
+  statusInFlight = false;
+  if (myGen !== stateGeneration || mySeq !== statusSeq) return; // a newer action/poll started while this was in flight, discard
   noBridge = false; S.error = '';
   const parts = raw.trim().split(/\n@@\n?/);
   const f = (parts[0] || '').split('|');
@@ -1222,6 +1266,41 @@ function renderHome() {
   }
 })();
 
+/* ===================================================================
+   Fix TouchGuard — runs fix-touchguard.sh and renders its
+   OK| / FIXED| / FAIL| / INFO| lines as a plain-language checklist.
+=================================================================== */
+async function runFix() {
+  const btn = $('btn-fix-run'), steps = $('fix-steps'), result = $('fix-result');
+  btn.disabled = true; btn.textContent = 'Fixing…';
+  steps.innerHTML = ''; result.hidden = true; result.textContent = '';
+  try {
+    const raw = await runShell('sh ' + MODDIR + '/fix-touchguard.sh 2>&1');
+    raw.split('\n').forEach(function (line) {
+      const p = line.split('|'); if (p.length < 2) return;
+      const kind = p[0], title = p[1], detail = p.slice(2).join('|');
+      if (kind === 'RESULT') {
+        result.hidden = false;
+        result.innerHTML = '<b>' + title + '</b><br>' + detail;
+        return;
+      }
+      const mark = kind === 'OK' ? '✓' : kind === 'FIXED' ? '✓ fixed' : kind === 'FAIL' ? '✗' : '•';
+      const div = document.createElement('div');
+      div.style.cssText = 'padding:8px 0;border-top:1px solid var(--outline-variant, #ddd)';
+      div.innerHTML = '<b>' + mark + ' ' + title + '</b><br><span>' + detail + '</span>';
+      steps.appendChild(div);
+    });
+    toast('Fix finished — check the list above.');
+    refreshStatus();
+  } catch (e) {
+    result.hidden = false; result.textContent = 'Could not run the fix: ' + e.message;
+  }
+  btn.disabled = false; btn.textContent = 'Find & Fix TouchGuard';
+}
+$('btn-fix-run').onclick = runFix;
+$('btn-fix-restart').onclick = function () { showPage('home'); startDaemon(); };
+$('btn-fix-logs').onclick = function () { showPage('logs'); };
+
 async function startDaemon() {
   stateGeneration++;
   setBusy('starting');
@@ -1233,9 +1312,13 @@ async function startDaemon() {
     // forever, so only launch if nothing is already running. (Fix from v3.3, kept.)
     const already = await runShell('pgrep -f "' + MODDIR + '/launch.sh" 2>/dev/null');
     if (already && already.trim()) {
-      toast('Already running');
-      setBusy(null); setTimeout(refreshStatus, 400);
-      return;
+      // Supervisor alive is not enough — verify the daemon itself.
+      await new Promise(function (r) { setTimeout(r, 2000); });
+      const st = await runShell(STATUS_CMD);
+      const pid = (st.split('\n')[0] || '').split('|')[1] || '';
+      if (pid.trim()) { toast('Already running'); setBusy(null); setTimeout(refreshStatus, 400); return; }
+      // Supervisor alive but daemon dead: kill the stale loop once and start fresh.
+      await runShell('pkill -f "' + MODDIR + '/launch.sh"; sleep 1');
     }
     await runShell('CG=""; for c in /sys/fs/cgroup/cgroup.procs /dev/cg2_bpf/cgroup.procs; do [ -w "$c" ] && CG="$c" && break; done; ( if command -v setsid >/dev/null 2>&1; then setsid sh ' + MODDIR + '/launch.sh >/dev/null 2>&1 & else sh ' + MODDIR + '/launch.sh >/dev/null 2>&1 & fi; CPID=$!; [ -n "$CG" ] && echo "$CPID" > "$CG" 2>/dev/null )');
     toast('Filter started. No reboot needed.');
@@ -1699,7 +1782,7 @@ loadTheme(); loadFx();
 refreshStatus();
 refreshVersion();
 statusLoop(); logLoop();
-setTimeout(function () { if (!window.ksu) { noBridge = true; S.loaded = true; renderHome(); } }, 1200);
+setTimeout(function () { if (!shellExec() && !S.loaded) { noBridge = true; S.loaded = true; renderHome(); } }, 5000);
 // The update check waits until the real UI is up and settled: it's a background
 // nice-to-have and must never compete with the first load for the shell channel.
 setTimeout(function () { refreshVersion().then(checkForUpdate); }, 4000);

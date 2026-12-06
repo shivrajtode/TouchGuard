@@ -3,6 +3,12 @@
 # between boots) and supervises the daemon, restarting it if it exits,
 # until the disable flag shows up.
 #
+# v3.14: if TS_NAME is UNKNOWN / missing / not found, re-run
+# detect-touch.sh and try candidates in score order, instead of exiting
+# permanently. The supervisor writes its pid to
+# /data/local/tmp/touchguard-supervisor.pid; the daemon writes its own
+# pid + status file, which is what the WebUI reads.
+#
 # Exit code 75 from the daemon means "I stopped on purpose because a touch was
 # stuck": the filter stays off for the configured number of seconds
 # (stale_pause_s.conf, default 3) and then starts again. Any other exit is a
@@ -15,7 +21,10 @@ LOG="$MODDIR/touchguard.log"
 TMPD="${TG_TMPDIR:-/data/local/tmp}"
 SYS_INPUT="${TG_SYS_INPUT:-/sys/class/input}"
 DISABLE_FLAG="$TMPD/touchguard_disable"
-PAUSED_FLAG="$TMPD/touchguard_paused"   # exists only while the filter is deliberately paused (the WebUI reads it)
+PAUSED_FLAG="$TMPD/touchguard_paused"
+SUP_PID_FILE="$TMPD/touchguard-supervisor.pid"
+
+echo $$ > "$SUP_PID_FILE" 2>/dev/null
 
 # Tell the OOM killer to never touch this process, regardless of what app
 # forked it or what cgroup it's in -- oom_score_adj is a completely separate
@@ -32,32 +41,68 @@ if [ ! -x "$BIN" ]; then
   echo "$(date): binary missing/not executable, run build.sh first" >> "$LOG"
   exit 0
 fi
-if [ ! -f "$CONF" ]; then
-  echo "$(date): touchguard.conf missing" >> "$LOG"
-  exit 0
-fi
 
-. "$CONF"
+# Resolve the touchscreen by name, or by re-running detection.
+# Prints the event node to try first, or empty.
+resolve_evdev() {
+  _name="$1"
+  if [ -n "$_name" ] && [ "$_name" != "UNKNOWN" ]; then
+    for n in "$SYS_INPUT"/event*; do
+      NAME="$(cat "$n/device/name" 2>/dev/null)"
+      if [ "$NAME" = "$_name" ]; then
+        echo "/dev/input/$(basename "$n")"
+        return 0
+      fi
+    done
+  fi
+  # Name did not match anything live: re-detect and take the best candidate.
+  if [ -x "$MODDIR/detect-touch.sh" ]; then
+    _cands="$(sh "$MODDIR/detect-touch.sh" 2>/dev/null)"
+    if [ -n "$_cands" ]; then
+      echo "$_cands" > "$MODDIR/touchguard.candidates"
+      _best="$(echo "$_cands" | head -n 1)"
+      _bname="$(echo "$_best" | cut -d'|' -f3)"
+      _bnode="$(echo "$_best" | cut -d'|' -f2)"
+      if [ -n "$_bname" ]; then
+        echo "TS_NAME=\"$_bname\"" > "$CONF"
+        echo "$_bnode"
+        return 0
+      fi
+    fi
+  fi
+  return 1
+}
 
-if [ "$TS_NAME" = "UNKNOWN" ] || [ -z "$TS_NAME" ]; then
-  echo "$(date): TS_NAME not resolved, edit $CONF and set it manually" >> "$LOG"
-  exit 0
-fi
+# All candidate nodes, best first, for the supervisor to try in order.
+candidate_nodes() {
+  if [ -x "$MODDIR/detect-touch.sh" ]; then
+    sh "$MODDIR/detect-touch.sh" 2>/dev/null | cut -d'|' -f2
+  fi
+}
+
+TS_NAME=""
+[ -f "$CONF" ] && . "$CONF"
 
 while [ ! -f "$DISABLE_FLAG" ]; do
-  EVDEV=""
-  for n in "$SYS_INPUT"/event*; do
-    NAME="$(cat "$n/device/name" 2>/dev/null)"
-    if [ "$NAME" = "$TS_NAME" ]; then
-      EVDEV="/dev/input/$(basename "$n")"
-      break
-    fi
-  done
+  EVDEV="$(resolve_evdev "$TS_NAME")"
+  # If the named device is gone but other candidates exist, try them too.
+  if [ -z "$EVDEV" ]; then
+    for _cand in $(candidate_nodes); do
+      [ -e "$_cand" ] && EVDEV="$_cand" && break
+    done
+  fi
 
   if [ -z "$EVDEV" ]; then
-    echo "$(date): '$TS_NAME' not found among input devices, retrying in 5s" >> "$LOG"
+    echo "$(date): no touchscreen found among input devices, retrying detection in 5s" >> "$LOG"
     sleep 5
     continue
+  fi
+  # Refresh TS_NAME from the node we are about to use, so a later
+  # resolve does not keep looking for a stale name.
+  _live_name="$(cat "$SYS_INPUT/$(basename "$EVDEV")/device/name" 2>/dev/null)"
+  if [ -n "$_live_name" ]; then
+    TS_NAME="$_live_name"
+    echo "TS_NAME=\"$_live_name\"" > "$CONF"
   fi
 
   echo "$(date): starting touchguard on $EVDEV" >> "$LOG"
@@ -65,13 +110,12 @@ while [ ! -f "$DISABLE_FLAG" ]; do
   RC=$?
   if [ "$RC" -eq 75 ]; then
     PAUSE_S="$(cat "$MODDIR/stale_pause_s.conf" 2>/dev/null)"
-    case "$PAUSE_S" in ''|*[!0-9]*|?????*) PAUSE_S=3 ;; esac    # not a short plain number: use the default
-    PAUSE_S=$(expr "$PAUSE_S" + 0)                              # "07" -> 7 (and never read as octal)
-    [ "$PAUSE_S" -lt 1 ] && PAUSE_S=1     # the daemon only exits 75 when its own setting was above 0
-    [ "$PAUSE_S" -gt 30 ] && PAUSE_S=3    # out of range: the daemon falls back to its default, so do the same
+    case "$PAUSE_S" in ''|*[!0-9]*|?????*) PAUSE_S=3 ;; esac
+    PAUSE_S=$(expr "$PAUSE_S" + 0)
+    [ "$PAUSE_S" -lt 1 ] && PAUSE_S=1
+    [ "$PAUSE_S" -gt 30 ] && PAUSE_S=3
     : > "$PAUSED_FLAG"
     echo "$(date): stuck touch, filter paused for ${PAUSE_S}s, restarting after that" >> "$LOG"
-    # One-second steps, so pressing Stop during a pause is honoured within a second.
     i=0
     while [ "$i" -lt "$PAUSE_S" ] && [ ! -f "$DISABLE_FLAG" ]; do sleep 1; i=$((i + 1)); done
     rm -f "$PAUSED_FLAG"
@@ -81,6 +125,6 @@ while [ ! -f "$DISABLE_FLAG" ]; do
   fi
 done
 
-rm -f "$PAUSED_FLAG"
+rm -f "$PAUSED_FLAG" "$SUP_PID_FILE"
 
 echo "$(date): disable flag found, stopping supervisor" >> "$LOG"

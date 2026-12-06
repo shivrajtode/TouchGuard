@@ -1,53 +1,23 @@
-## v3.13: when a touch gets stuck, TouchGuard stops for a few seconds and starts again
+## v3.14: pinch zoom, detection and status — fixed for everyone, plus Fix TouchGuard
 
-A touch that stays stuck for the time you set in Tune (the stuck-touch
-timeout, or the shorter top-strip one) used to be hidden and nothing more.
-Now the filter itself stops for 3 seconds and then starts again, which is
-what a manual Stop and Start did for you. It only stops TouchGuard: the
-touch panel is never reset and the screen is never touched. The length is
-a new setting, "Pause when a touch is stuck" in Tune, from 1 to 30 seconds
-or Off, and Off keeps the old hide-only behaviour.
+Pinch-zoom at a limit of 2 used to wander on all devices. It was not a
+3rd ghost touch: the daemon sent the wrong slot before forwarding a
+frame, split pinches with its own SYN in the middle, stalled on log
+flushes, and dropped moves when uinput was briefly busy. v3.14 fixes
+all of that, and only suppresses the newest excess fingers — the first
+two keep working, and the filter resumes the moment the extra finger
+lifts.
 
-How it works. The daemon hides the stuck touch as before, then leaves
-through its normal cleanup (which releases the touchscreen and removes the
-virtual device) with exit code 75, the same shape as the wake watchdog's
-restart. The supervisor sees that code, keeps the filter off for the
-configured seconds in one-second steps (so pressing Stop during a pause
-still takes effect within a second), then starts it again. Any other exit
-still restarts after 2 seconds. The Home screen shows "Paused for a
-moment" instead of a crash warning, and the log says "Paused the filter
-for 3 s".
+Touchscreen detection is now universal, from /proc + sysfs, with a
+candidate list the supervisor retries at boot, including Type A panels
+with no slot axis. The Home status no longer depends on pgrep or on
+parsing /proc/<pid>/stat, so "starts but UI says off" should not
+happen on any ROM.
 
-A guard against flapping. A ghost that keeps coming back would otherwise
-keep the filter off most of the time, so at most 3 pauses are allowed per
-minute; after that a stuck touch is only hidden, as before, until the
-minute clears. The history lives in a small file because every pause is a
-new process; entries left over from before a reboot are ignored, and if
-the file can't be written the guard allows the pause rather than blocking
-it.
+New in the WebUI: a **Fix TouchGuard** tab. One tap finds your
+touchscreen, checks the binary, settings, supervisor and virtual
+touchscreen, fixes what it can, and starts the filter again.
 
-One thing that behaves as it always did and is easy to misread: fingers
-inside a blocked ghost burst are still checked for being stuck. A burst
-that lifts in time is only blocked; a cluster that sits still past the
-stuck timeout counts as stuck, and now pauses the filter.
-
-Heads up on the binary. This release changes the daemon, and the compiled
-binary bundled in the zip is still the previous one, because it can't be
-built on the machine this is developed on. The installer notices (the new
-usage line lists "stuck-touch-pause") and prefers compiling the new source
-when a compiler is already present; if there isn't one it keeps the old
-binary, which works fine but cannot pause, and says so. Compiling is
-`su -c "sh /data/adb/modules/touchguard/build.sh"` from Termux. The bundled
-binary gets replaced once a build from a real device is confirmed.
-
-Tested by running the real daemon against a faked kernel under
-AddressSanitizer and UBSan: 22 scenarios (a stuck touch pauses with code
-75 and cleans up in order, the third pause per minute is the last, Off
-turns it off, a moving finger and a burst that lifts in time never pause,
-a top-strip touch pauses on its own shorter timeout, bad settings fall
-back to the default) plus 11 checks on the flap guard. The supervisor was
-tested against a scripted daemon (19 checks: pause length, defaults and
-clamping, marker file, Stop during a pause) and the installer's binary
-selection across 7 situations. The control panel passed 85 behavior
-checks, 35 layout checks and 16 polling, overflow and accessibility
-checks. NOT yet run on a real device.
+Tested in a VM only (compile, shell syntax, synthetic detection
+fixtures, slot logic traced). NOT yet run on a real device — please
+test pinch, Start/Stop, and the Fix tab, and report back.

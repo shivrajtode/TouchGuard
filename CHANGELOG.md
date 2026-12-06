@@ -5,6 +5,111 @@ turned out to be wrong, and why. Kept complete on purpose: if you're
 trying to understand *why* something is built the way it is, the reason
 is usually a bug further down this file.
 
+## v3.14: universal pinch fix, universal detection, and a Fix TouchGuard tab
+
+This release is universal on purpose, for all ~3,000 users, not for one
+device. Two reports drove it, and both turned out to be in the code
+itself, not in one driver or one root manager:
+
+1. Pinch-zoom at a limit of 2 glitched on all devices, including Redmi
+Note 6 Pro. It was not a 3rd ghost touch. The daemon resynced the
+virtual slot to `cur_slot` — the *last* slot in the frame — before
+forwarding anything. Any event in the frame with no SLOT selector of
+its own (legal in Type B, and what many drivers do when the slot has
+not changed) was applied to that last slot, so two pinch fingers
+swapped and the zoom wandered. A pinch also hits 100 events in under
+a second, so the stale check fired mid-pinch and emitted its own SYN,
+splitting the gesture, and the 10-second log flush stalled the main
+loop mid-pinch. And `emit()` silently dropped events on the first
+EAGAIN, so a fast pinch lost a move and jumped.
+
+Fix: `forward_frame()` now resyncs to the first slot in the frame and
+re-asserts the slot before every per-slot event whose slot changed,
+using the slot recorded when the event was read. Stale / wake / log
+flush work only runs between frames. `emit()` retries EINTR and a
+briefly-busy uinput (EAGAIN, POLLOUT, up to 5 tries) instead of
+dropping on the first try. An out-of-range SLOT is ignored, keeping
+the previous slot, never clamped to 0.
+
+Excess fingers also changed: the old all-or-nothing block (release
+everything, wait for a full lift) is gone. Now there is hysteresis —
+2 consecutive over-limit SYN frames — then only the newest excess
+slots are suppressed, the first `max_fingers` keep passing through,
+and suppression clears the moment visible fingers drop back to the
+limit. A one-frame ghost flicker costs at most one frame, not a
+whole gesture.
+
+2. "Starts but UI says off" worked on Redmi under all root managers
+and failed on the Lenovo Tab M10 HD. It was not a manager problem.
+The WebUI status relied on `pgrep -x` and parsing
+`/proc/<pid>/stat` with `set --`, both of which vary by ROM and
+toolbox. Fix: the daemon writes `touchguard.pid` and
+`touchguard.status` only after grab + uinput + log are up, the
+supervisor writes its own pid, and the WebUI checks the pidfile
+first, then a `/proc/*/cmdline` scan, then whether the virtual
+touchscreen exists in `/sys/class/input`. The bridge normaliser now
+handles string, `{stdout}`, `{out}` and other shapes instead of
+returning "[object Object]", and a poll sequence number discards
+stale polls. `startDaemon()` now verifies the daemon pid after 2s;
+if the supervisor is alive but the daemon is dead, it kills the
+stale loop once and starts fresh.
+
+3. Detection is now universal: new shared script `detect-touch.sh`
+scores every input device from `/proc/bus/input/devices` + sysfs
+capabilities (direct-touch, BTN_TOUCH, MT axes, SLOT, TRACKING_ID,
+sane X/Y ranges, expanded driver-name list), excludes stylus /
+fingerprint / virtual / keyboard / mouse devices and the TouchGuard
+virtual device itself, and only falls back to `getevent -pl` when
+that finds nothing. `customize.sh` and `launch.sh` use it, store
+the full candidate list in `touchguard.candidates`, and `launch.sh`
+re-detects and tries candidates in score order at boot instead of
+exiting on a stale TS_NAME. Type A panels (no ABS_MT_SLOT) no
+longer fail uinput setup: the daemon translates SYN_MT_REPORT
+delimited contacts to Type B slots on the virtual device.
+Best-effort only — Type A translation has not been verified against
+a real Type A panel, only against synthetic streams.
+
+4. New WebUI tab "Fix TouchGuard" and new script
+`fix-touchguard.sh`. One tap finds the touch input, checks the
+binary (rebuilding from source if it is missing/old), repairs
+missing config files, removes duplicate supervisors, clears the
+disable flag, starts the filter, and checks the log for EVIOCGRAB
+/ not-found errors — reporting each step as OK / FIXED / FAIL in
+plain language, with a final "TouchGuard is ready" or the exact
+remaining step.
+
+Heads up on the binary, as in v3.13: the bundled prebuilt binary is
+still the previous one. The installer / Fix tab prefer compiling
+from source when a compiler is present, otherwise keep the old
+binary (works, without the v3.14 pinch fix) and say so.
+
+Tested in this VM only, NOT yet run on a real device: gcc
+`-O2 -Wall -Wextra` and ASan/UBSan compiles of touchguard.c,
+`sh -n` on every shell script, JS extraction check of the WebUI,
+and detect-touch.sh against synthetic /proc + sysfs fixtures
+(fts / ilitek / goodix / synaptics, a Type A device with no SLOT,
+a stylus device that must be excluded, and the TouchGuard virtual
+device that must be excluded). The slot-forwarding logic was
+traced for slot-omitted, slot-reversed, single-finger-move and
+two-finger-pinch streams; a full fake-kernel daemon run was not
+completed in this pass.
+
+WebUI lag, fixed before release: the first v3.14 status check
+scanned every process in /proc on every poll when the pidfile was
+missing — and the pidfile is missing on most installs, because the
+bundled binary is still v3.13 and never writes one. That scan took
+seconds per poll, polls piled up, and the page lagged or stayed
+blank, while v3.13 (one pgrep) was instant. Fixed: pgrep first,
+pidfile second, one virtual-device grep last; no /proc scan at all;
+overlapping polls are skipped instead of queued; the no-bridge
+timer is 5s, not 1.2s. The status check now takes ~9ms with no
+daemon running. Also fixed in the same pass: the installer now
+requires the new "universal-pinch-fix" usage marker, so the v3.13
+prebuilt binary is no longer kept as if it were v3.14 — it rebuilds
+from source when a compiler is present. detect-touch.sh had a
+second bug, found by the fixture test: its hex-mask stripper
+deleted every '0', so no touchscreen was found at all.
+
 ## v3.13: when a touch gets stuck, TouchGuard stops for a few seconds and starts again
 
 A touch that stays stuck for the time you set in Tune (the stuck-touch

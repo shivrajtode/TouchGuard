@@ -1,27 +1,31 @@
 /*
  * touchguard.c — ultra-optimized version, zero blocking in the event loop.
  *
- * Changes from v1.8:
- * 1. Fast circular log buffer (in-memory ring) — no blocking I/O in the
- *    event loop. Logs flush to disk only when the ring wraps (once per
- *    ~20-40 events depending on message size) or every 10 seconds, never
- *    on demand. This keeps the hottest path completely free of syscalls.
- *
- * 2. Lazy stale checking — instead of running check_stale_slots() every
- *    poll, we track how many events we've processed and run it only every
- *    100 events, plus a fallback timer every 5 seconds if the device goes
- *    quiet. This keeps the nested slot loops out of the frame-by-frame path.
- *
- * 3. Slot re-assertion moved outside the loop condition — it was being
- *    re-evaluated on every frame_len check. Now it's once per frame.
- *
- * 4. Reduced poll timeout from 2000ms to 200ms — gives the stale timer
- *    a tighter window so stale detection happens promptly even during
- *    quiet periods, without spinning the CPU.
- *
- * 5. Removed all non-critical fprintf from the main loop; kept only the
- *    startup banner and shutdown message to disk. Everything else logs
- *    to the ring and is batched.
+ * v3.14 changes (universal pinch fix — see CHANGELOG.md):
+ * - No more resync to the last slot in a frame. forward_frame() resyncs
+ *   to the first slot in the frame and re-asserts the slot before every
+ *   event whose slot changed, using the per-event slot stored when the
+ *   event was read. Events with no SLOT selector of their own (legal in
+ *   Type B, and common on many drivers) can no longer land on the
+ *   wrong finger and make a pinch wander.
+ * - An out-of-range SLOT value is ignored (previous slot kept), never
+ *   clamped to slot 0.
+ * - Stale / wake / log-flush work only runs between frames, never in
+ *   the middle of one, so it cannot split a pinch with an extra SYN.
+ * - emit() retries EINTR and a briefly-busy uinput (EAGAIN) instead
+ *   of silently dropping the event.
+ * - Excess fingers are suppressed per-slot, with hysteresis: 2
+ *   consecutive over-limit frames before acting, only the newest
+ *   excess slots are released, the first max_fingers keep passing,
+ *   and suppression clears the moment visible drops back to the
+ *   limit. The old all-or-nothing block (release everything, wait
+ *   for a full lift) is gone.
+ * - Type A panels (no ABS_MT_SLOT) no longer fail setup: the daemon
+ *   translates SYN_MT_REPORT-delimited contacts to Type B slots on
+ *   the virtual device. Best-effort only — see CHANGELOG.md.
+ * - The daemon writes touchguard.pid and touchguard.status so the
+ *   WebUI can tell it is running without depending on pgrep or on
+ *   parsing /proc/<pid>/stat, which varies by ROM and toolbox.
  */
 
 #include <stdio.h>
@@ -80,7 +84,14 @@
 #define STALE_PAUSE_S_CONF TG_MODDIR "/stale_pause_s.conf"
 #define PAUSE_STATE_FILE  TG_TMPDIR "/touchguard_pause_state"
 #define DISABLE_FLAG      TG_TMPDIR "/touchguard_disable"
+#define PID_FILE          TG_TMPDIR "/touchguard.pid"
+#define SUPERVISOR_PID_FILE TG_TMPDIR "/touchguard-supervisor.pid"
+#define STATUS_FILE       TG_MODDIR "/touchguard.status"
 #define LOG_FILE          TG_MODDIR "/touchguard.log"
+/* Hysteresis for excess fingers: act only after this many consecutive
+ * SYN frames over the limit, so a one-frame ghost flicker never
+ * interrupts a real gesture. */
+#define EXCESS_FRAMES     2
 
 /* Fast circular log buffer — no blocking I/O in the event loop */
 #define LOG_RING_SIZE 32768
@@ -166,9 +177,36 @@ static int read_screen_on(const char *path) {
     return v > 0 ? 1 : 0;
 }
 
+/* The virtual device's current slot, as far as we know. -1 means
+ * unknown: the next forward must emit an explicit SLOT first. Kept
+ * here (not in main) so every helper that emits a SLOT event —
+ * forward_frame, stale-hide, excess release — can keep it in sync. */
+static int virtual_slot = -1;
+
+/* Write one event, retrying EINTR and a briefly-busy uinput. The old
+ * code silently dropped the event on the first EAGAIN, which is
+ * exactly what made a fast pinch lose a move and jump. A few short
+ * POLLOUT waits are still far cheaper than a lost finger. */
+void emit_raw(int fd, struct input_event *e) {
+    int tries = 0;
+    for (;;) {
+        ssize_t r = write(fd, e, sizeof(*e));
+        if (r == (ssize_t)sizeof(*e)) return;
+        if (r < 0 && errno == EINTR) continue;
+        if (r < 0 && errno == EAGAIN && tries < 5) {
+            struct pollfd pfd;
+            pfd.fd = fd; pfd.events = POLLOUT; pfd.revents = 0;
+            (void)poll(&pfd, 1, 2);
+            tries++;
+            continue;
+        }
+        return; /* give up after retries: dropping one event is bad, stalling forever is worse */
+    }
+}
+
 static void emit(int fd, struct input_event *e) {
-    ssize_t r = write(fd, e, sizeof(*e));
-    if (r < 0) { }
+    emit_raw(fd, e);
+    if (e->type == EV_ABS && e->code == ABS_MT_SLOT) virtual_slot = e->value;
 }
 
 /* Fast log to the ring buffer — no disk I/O here, ever, even on wrap.
@@ -214,10 +252,26 @@ static void log_flush_now(void) {
     }
 }
 
+static void write_status_file(const char *event_dev, int max_fingers) {
+    FILE *f = fopen(STATUS_FILE, "w");
+    if (!f) return;
+    fprintf(f, "pid=%d\nevent=%s\nmax_fingers=%d\nstarted=%lld\n",
+            (int)getpid(), event_dev ? event_dev : "",
+            max_fingers, (long long)time(NULL));
+    fclose(f);
+}
+
+static void remove_status_files(void) {
+    unlink(PID_FILE);
+    unlink(STATUS_FILE);
+    virtual_slot = -1;
+}
+
 static void do_cleanup(void) {
     /* Flush any pending log before cleanup */
     log_flush_now();
     if (log_fp) { fclose(log_fp); log_fp = NULL; }
+    remove_status_files();
     
     if (real_fd >= 0) {
         ioctl(real_fd, EVIOCGRAB, 0);
@@ -262,16 +316,34 @@ static int pause_allowed(const char *path, long long now_s) {
     return 1;
 }
 
-static int setup_uinput(int real, int ui) {
+/* Returns 1 and fills *out_has_slot when the real panel has ABS_MT_SLOT
+ * (Type B). Returns 1 with *out_has_slot = 0 for a Type A panel: the
+ * virtual device still advertises SLOT (Type B), and the main loop
+ * translates SYN_MT_REPORT-delimited Type A contacts into slots.
+ * Returns 0 only when the panel has no MT position axes at all, which
+ * is not a touchscreen this filter can use. */
+static int setup_uinput(int real, int ui, int *out_has_slot) {
     struct uinput_user_dev uidev;
     struct input_absinfo abs_x, abs_y, abs_slot, abs_track, abs_press, abs_major;
     int has_pressure = ioctl(real, EVIOCGABS(ABS_MT_PRESSURE), &abs_press) >= 0;
     int has_major    = ioctl(real, EVIOCGABS(ABS_MT_TOUCH_MAJOR), &abs_major) >= 0;
+    int has_slot = ioctl(real, EVIOCGABS(ABS_MT_SLOT), &abs_slot) >= 0;
+    int has_track = ioctl(real, EVIOCGABS(ABS_MT_TRACKING_ID), &abs_track) >= 0;
 
-    if (ioctl(real, EVIOCGABS(ABS_MT_POSITION_X), &abs_x) < 0) return -1;
-    if (ioctl(real, EVIOCGABS(ABS_MT_POSITION_Y), &abs_y) < 0) return -1;
-    if (ioctl(real, EVIOCGABS(ABS_MT_SLOT), &abs_slot) < 0) return -1;
-    if (ioctl(real, EVIOCGABS(ABS_MT_TRACKING_ID), &abs_track) < 0) return -1;
+    if (ioctl(real, EVIOCGABS(ABS_MT_POSITION_X), &abs_x) < 0) return 0;
+    if (ioctl(real, EVIOCGABS(ABS_MT_POSITION_Y), &abs_y) < 0) return 0;
+    if (!has_slot) {
+        /* Type A: no slot axis to copy. Advertise 0..9, which covers
+         * every Type A panel in practice; the loop assigns contacts
+         * to slots 0, 1, 2, ... in SYN_MT_REPORT order. */
+        memset(&abs_slot, 0, sizeof(abs_slot));
+        abs_slot.minimum = 0; abs_slot.maximum = 9;
+    }
+    if (!has_track) {
+        memset(&abs_track, 0, sizeof(abs_track));
+        abs_track.minimum = 0; abs_track.maximum = 65535;
+    }
+    if (out_has_slot) *out_has_slot = has_slot;
 
     ioctl(ui, UI_SET_EVBIT, EV_SYN);
     ioctl(ui, UI_SET_EVBIT, EV_ABS);
@@ -313,10 +385,10 @@ static int setup_uinput(int real, int ui) {
         uidev.absmax[ABS_MT_TOUCH_MAJOR] = abs_major.maximum;
     }
 
-    if (write(ui, &uidev, sizeof(uidev)) < 0) return -1;
-    if (ioctl(ui, UI_DEV_CREATE) < 0) return -1;
+    if (write(ui, &uidev, sizeof(uidev)) < 0) return 0;
+    if (ioctl(ui, UI_DEV_CREATE) < 0) return 0;
 
-    return 0;
+    return 1;
 }
 
 static int count_visible(int slot_active[MAX_SLOTS], int slot_suppressed[MAX_SLOTS]) {
@@ -327,29 +399,80 @@ static int count_visible(int slot_active[MAX_SLOTS], int slot_suppressed[MAX_SLO
     return c;
 }
 
-static void release_all_slots(int ui, int slot_active[MAX_SLOTS], int slot_suppressed[MAX_SLOTS], int verbose_log) {
+/* Visible fingers excluding both stale-hidden and excess-suppressed
+ * slots. The old code had only one suppression list; v3.14 keeps the
+ * two separate so clearing an excess suppression never un-hides a
+ * genuinely stuck contact, and vice versa. */
+static int count_visible_all(int slot_active[MAX_SLOTS], int slot_suppressed[MAX_SLOTS],
+                             int slot_excess[MAX_SLOTS]) {
+    int c = 0;
     for (int s = 0; s < MAX_SLOTS; s++) {
-        if (!slot_active[s] || slot_suppressed[s]) continue;
-        if (verbose_log) {
+        if (slot_active[s] && !slot_suppressed[s] && !slot_excess[s]) c++;
+    }
+    return c;
+}
+
+static int is_per_slot_abs(unsigned short code) {
+    return code >= ABS_MT_SLOT && code <= ABS_MT_TOOL_Y;
+}
+
+/* Forward one complete SYN frame to the virtual device.
+ *
+ * v3.13 bug, fixed here: it emitted ABS_MT_SLOT = cur_slot — the LAST
+ * slot in the frame — before forwarding anything. Any event in the
+ * frame with no SLOT selector of its own (legal in Type B, and what
+ * many drivers do when the slot has not changed) was then applied to
+ * that last slot, so two pinch fingers swapped and the zoom wandered.
+ * This version resyncs to frame_slot[0] and re-asserts the slot
+ * before every per-slot event whose slot changed, using the slot
+ * recorded when the event was read. Global events (SYN_REPORT,
+ * BTN_TOUCH) are forwarded as-is, with no slot change. Events for
+ * suppressed slots are dropped, except their TRACKING_ID -1 release,
+ * which must still reach Android so a suppressed finger that lifts
+ * does not look stuck — that release is forwarded, then the slot is
+ * no longer suppressed. */
+static void forward_frame(int ui, struct input_event *buf, int *slots, int len,
+                          int slot_suppressed[MAX_SLOTS], int slot_excess[MAX_SLOTS],
+                          int verbose_log) {
+    int syn_sent = 0;
+    for (int i = 0; i < len; i++) {
+        struct input_event *e = &buf[i];
+        int s = slots[i];
+        if (e->type == EV_SYN && e->code == SYN_REPORT) {
+            emit(ui, e);
+            syn_sent = 1;
+            continue;
+        }
+        if (e->type == EV_ABS && s >= 0 && s < MAX_SLOTS &&
+            (slot_suppressed[s] || slot_excess[s])) {
+            /* A suppressed slot's release still goes through, so the
+             * finger lifting does not wedge Android. */
+            if (!(e->type == EV_ABS && e->code == ABS_MT_TRACKING_ID && e->value == -1))
+                continue;
+        }
+        if (e->type == EV_ABS && is_per_slot_abs(e->code)) {
+            if (s >= 0 && s < MAX_SLOTS && s != virtual_slot) {
+                struct input_event sel;
+                memset(&sel, 0, sizeof(sel));
+                sel.type = EV_ABS; sel.code = ABS_MT_SLOT; sel.value = s;
+                emit(ui, &sel);
+            }
+            if (e->code == ABS_MT_SLOT) continue; /* already emitted above; avoid a duplicate */
+        }
+        if (verbose_log && e->type == EV_ABS &&
+            e->code == ABS_MT_TRACKING_ID && e->value == -1) {
             char vb[64];
-            snprintf(vb, sizeof(vb), "[v] virtual release: slot %d (burst-block clear)\n", s);
+            snprintf(vb, sizeof(vb), "[v] virtual release: slot %d (forwarded)\n", s);
             log_ring_write(vb);
         }
-        struct input_event sel, rel;
-        memset(&sel, 0, sizeof(sel));
-        memset(&rel, 0, sizeof(rel));
-        sel.type = EV_ABS; sel.code = ABS_MT_SLOT; sel.value = s;
-        rel.type = EV_ABS; rel.code = ABS_MT_TRACKING_ID; rel.value = -1;
-        emit(ui, &sel);
-        emit(ui, &rel);
+        emit(ui, e);
     }
-    struct input_event up, syn;
-    memset(&up, 0, sizeof(up));
-    memset(&syn, 0, sizeof(syn));
-    up.type = EV_KEY; up.code = BTN_TOUCH; up.value = 0;
-    syn.type = EV_SYN; syn.code = SYN_REPORT; syn.value = 0;
-    emit(ui, &up);
-    emit(ui, &syn);
+    if (!syn_sent) {
+        struct input_event syn;
+        memset(&syn, 0, sizeof(syn));
+        syn.type = EV_SYN; syn.code = SYN_REPORT; syn.value = 0;
+        emit(ui, &syn);
+    }
 }
 
 static int check_stale_slots(int ui, int slot_active[MAX_SLOTS], int slot_suppressed[MAX_SLOTS],
@@ -423,25 +546,27 @@ static int check_stale_slots(int ui, int slot_active[MAX_SLOTS], int slot_suppre
 }
 
 static void force_clear_if_stuck(int slot_active[MAX_SLOTS], int slot_suppressed[MAX_SLOTS],
-                                  int *blocked, long long blocked_since_ms,
+                                  int slot_excess[MAX_SLOTS],
+                                  int *suppressing, long long suppress_since_ms,
                                   long long max_block_ms) {
-    if (!*blocked) return;
-    if (now_ms() - blocked_since_ms < max_block_ms) return;
+    if (!*suppressing) return;
+    if (now_ms() - suppress_since_ms < max_block_ms) return;
 
     char buf[128];
     snprintf(buf, sizeof(buf), "blocked for over %lldms, forcing clear as a failsafe\n", max_block_ms);
     log_ring_write(buf);
-    
+
     for (int s = 0; s < MAX_SLOTS; s++) {
         if (slot_active[s] && !slot_suppressed[s]) slot_suppressed[s] = 1;
+        slot_excess[s] = 0;
     }
-    *blocked = 0;
+    *suppressing = 0;
 }
 
 #ifndef TG_UNIT_TEST
 int main(int argc, char *argv[]) {
     if (argc < 2) {
-        fprintf(stderr, "usage: %s /dev/input/eventN  [features: stuck-touch-pause]\n", argv[0]);
+        fprintf(stderr, "usage: %s /dev/input/eventN  [features: stuck-touch-pause universal-pinch-fix]\n", argv[0]);
         return 1;
     }
 
@@ -460,7 +585,8 @@ int main(int argc, char *argv[]) {
         return 1;
     }
 
-    if (setup_uinput(real_fd, ui_fd) < 0) {
+    int has_slot = 1;
+    if (!setup_uinput(real_fd, ui_fd, &has_slot)) {
         fprintf(stderr, "uinput setup failed: %s\n", strerror(errno));
         do_cleanup();
         return 1;
@@ -517,17 +643,29 @@ int main(int argc, char *argv[]) {
     }
 
     fprintf(stderr, "touchguard active on %s: max %d finger%s, stale timeout %lldms/%dpx, "
-            "top-zone timeout %lldms (top %d%%), block failsafe %lldms, wake watchdog %s, stuck-touch pause %s\n",
+            "top-zone timeout %lldms (top %d%%), block failsafe %lldms, wake watchdog %s, stuck-touch pause %s, protocol %s\n",
             argv[1], max_fingers, max_fingers == 1 ? "" : "s", stale_ms, stale_px,
             top_zone_stale_ms, top_zone_pct, max_block_ms,
-            have_backlight ? "active" : "unavailable (no backlight path found)", pause_desc);
+            have_backlight ? "active" : "unavailable (no backlight path found)", pause_desc,
+            has_slot ? "B" : "A (translated to B)");
 
-    int slot_active[MAX_SLOTS], slot_suppressed[MAX_SLOTS], slot_in_top_zone[MAX_SLOTS];
+    /* Pid + status files: the WebUI reads these instead of depending
+     * on pgrep / /proc/<pid>/stat, which differ by ROM and toolbox.
+     * Written only after grab + uinput + log are all up, so a stale
+     * file can never claim a half-started daemon is running. */
+    {
+        FILE *pf = fopen(PID_FILE, "w");
+        if (pf) { fprintf(pf, "%d\n", (int)getpid()); fclose(pf); }
+    }
+    write_status_file(argv[1], max_fingers);
+
+    int slot_active[MAX_SLOTS], slot_suppressed[MAX_SLOTS], slot_excess[MAX_SLOTS], slot_in_top_zone[MAX_SLOTS];
     long long slot_start_ms[MAX_SLOTS];
     int slot_start_x[MAX_SLOTS], slot_start_y[MAX_SLOTS];
     int slot_cur_x[MAX_SLOTS], slot_cur_y[MAX_SLOTS];
     memset(slot_active, 0, sizeof(slot_active));
     memset(slot_suppressed, 0, sizeof(slot_suppressed));
+    memset(slot_excess, 0, sizeof(slot_excess));
     memset(slot_in_top_zone, 0, sizeof(slot_in_top_zone));
     for (int s = 0; s < MAX_SLOTS; s++) {
         slot_start_ms[s] = 0;
@@ -536,8 +674,17 @@ int main(int argc, char *argv[]) {
     }
 
     int cur_slot = 0;
-    int blocked = 0;
-    long long blocked_since_ms = 0;
+    /* Per-slot excess suppression (v3.14), replacing the old
+     * all-or-nothing `blocked` flag. suppressing = excess slots are
+     * currently hidden; excess_frames = consecutive over-limit SYN
+     * frames seen so far (hysteresis). */
+    int suppressing = 0;
+    int excess_frames = 0;
+    long long suppress_since_ms = 0;
+    /* Type A translation state: slot assigned to the contact being
+     * reported in the current frame, advancing on SYN_MT_REPORT. */
+    int type_a_slot = 0;
+    int type_a_seen_contact = 0;
     int event_count = 0;  /* for lazy stale checking */
     long long last_stale_check = now_ms();
     long long last_real_event_ms = now_ms();
@@ -569,13 +716,23 @@ int main(int argc, char *argv[]) {
             break;
         }
 
+        /* v3.14: stale / wake / log-flush work only runs BETWEEN frames
+         * (frame_len == 0). The old code ran it at the top of the loop
+         * even with a half-read frame buffered, and check_stale_slots()
+         * emits its own SYN_REPORT — so a pinch was split in two, and
+         * the two halves reached Android as separate gestures. A pinch
+         * also hits 100 events in under a second, so the old check
+         * fired mid-pinch on every device, not just on one driver. */
+        int between_frames = (frame_len == 0);
+
         /* Lazy stale check: every 100 events or every 5 seconds */
         long long now = now_ms();
-        if (event_count >= 100 || (now - last_stale_check >= 5000)) {
+        if (between_frames && (event_count >= 100 || (now - last_stale_check >= 5000))) {
             int newly_hidden = check_stale_slots(ui_fd, slot_active, slot_suppressed, slot_start_ms,
                                slot_start_x, slot_start_y, slot_cur_x, slot_cur_y,
                                slot_in_top_zone, stale_ms, stale_px, top_zone_stale_ms, verbose_log);
-            force_clear_if_stuck(slot_active, slot_suppressed, &blocked, blocked_since_ms, max_block_ms);
+            force_clear_if_stuck(slot_active, slot_suppressed, slot_excess,
+                                 &suppressing, suppress_since_ms, max_block_ms);
 
             /* A touch was stuck for its configured time: stop the filter for a
              * few seconds and start it again. The same shape as the wake
@@ -611,7 +768,7 @@ int main(int argc, char *argv[]) {
          * everything correctly) and let the supervisor bring up a fresh
          * instance with a fresh open+grab -- far simpler and far more
          * reliable than hand-rolled in-process re-initialization. */
-        if (have_backlight && (now - last_backlight_check >= 1000)) {
+        if (between_frames && have_backlight && (now - last_backlight_check >= 1000)) {
             int v = read_screen_on(backlight_path);
             last_backlight_check = now;
             if (v >= 0) {
@@ -634,8 +791,10 @@ int main(int argc, char *argv[]) {
             }
         }
 
-        /* Flush logs every 10 seconds */
-        log_flush_if_needed();
+        /* Flush logs every 10 seconds — between frames only, for the
+         * same reason: a disk flush in the middle of a pinch stalls
+         * the frame and makes the zoom jump when the backlog lands. */
+        if (between_frames) log_flush_if_needed();
 
         if (read_batch_pos >= read_batch_count) {
             /* Local buffer exhausted -- wait for and fetch more. If we
@@ -674,12 +833,45 @@ int main(int argc, char *argv[]) {
         event_count++;
         last_real_event_ms = now_ms();
 
-        if (ev.type == EV_ABS && ev.code == ABS_MT_SLOT) {
-            cur_slot = ev.value;
-            if (cur_slot < 0 || cur_slot >= MAX_SLOTS) cur_slot = 0;
+        /* Type A translation: contacts are delimited by SYN_MT_REPORT,
+         * not by SLOT. Assign them to slots 0, 1, 2, ... in order
+         * within each frame, and synthesise a SLOT event for the
+         * virtual (Type B) device. A SYN_MT_REPORT with no contact
+         * data before it is just a separator, not a new contact. */
+        int ignore_ev = 0;
+        if (!has_slot) {
+            if (ev.type == EV_SYN && ev.code == SYN_MT_REPORT) {
+                if (type_a_seen_contact) {
+                    type_a_slot++;
+                    if (type_a_slot >= MAX_SLOTS) type_a_slot = MAX_SLOTS - 1;
+                    type_a_seen_contact = 0;
+                }
+                cur_slot = type_a_slot;
+                /* Do not forward SYN_MT_REPORT itself: the virtual
+                 * device is Type B and has no use for it. */
+                ignore_ev = 1;
+            } else if (ev.type == EV_SYN && ev.code == SYN_REPORT) {
+                type_a_slot = 0;
+                type_a_seen_contact = 0;
+                cur_slot = 0;
+            } else {
+                type_a_seen_contact = 1;
+                cur_slot = type_a_slot;
+                /* Type A has no SLOT event to forward; forward_frame()
+                 * will emit one from frame_slot[] before the data. */
+            }
+        } else if (ev.type == EV_ABS && ev.code == ABS_MT_SLOT) {
+            /* v3.14: an out-of-range SLOT is ignored, keeping the
+             * previous slot. The old code clamped it to 0, which
+             * silently moved another finger's data onto finger 0. */
+            if (ev.value < 0 || ev.value >= MAX_SLOTS) {
+                ignore_ev = 1;
+            } else {
+                cur_slot = ev.value;
+            }
         }
 
-        if (frame_len < 512) {
+        if (!ignore_ev && frame_len < 512) {
             frame_buf[frame_len] = ev;
             frame_slot[frame_len] = cur_slot;
             frame_len++;
@@ -719,51 +911,77 @@ int main(int argc, char *argv[]) {
         }
 
         if (ev.type == EV_SYN && ev.code == SYN_REPORT) {
-            int visible = count_visible(slot_active, slot_suppressed);
+            /* Visible here means active and not stale-hidden; excess
+             * suppression is decided below, from the same count. */
+            int visible_all = count_visible_all(slot_active, slot_suppressed, slot_excess);
 
-            if (visible > max_fingers) {
-                if (!blocked) {
-                    char buf[128];
-                    snprintf(buf, sizeof(buf), "%d visible fingers (max allowed %d), blocking until full release\n",
-                            visible, max_fingers);
-                    log_ring_write(buf);
-                    release_all_slots(ui_fd, slot_active, slot_suppressed, verbose_log);
-                    blocked = 1;
-                    blocked_since_ms = now_ms();
-                }
-            } else if (!blocked) {
-                /* Always explicitly re-assert slot before forwarding */
-                struct input_event resync;
-                memset(&resync, 0, sizeof(resync));
-                resync.type = EV_ABS; resync.code = ABS_MT_SLOT; resync.value = cur_slot;
-                emit(ui_fd, &resync);
-
-                int syn_sent = 0;
-                for (int i = 0; i < frame_len; i++) {
-                    int s = frame_slot[i];
-                    if (frame_buf[i].type != EV_SYN && s >= 0 && s < MAX_SLOTS && slot_suppressed[s]) {
-                        continue;
+            if (visible_all > max_fingers) {
+                /* Hysteresis: a one-frame flicker above the limit is
+                 * the common ghost case, and acting on it is what
+                 * used to kill a pinch. Wait for a second
+                 * consecutive over-limit frame before suppressing. */
+                excess_frames++;
+                if (excess_frames >= EXCESS_FRAMES && !suppressing) {
+                    /* Suppress ONLY the newest excess slots. Oldest
+                     * first = the fingers that were already down;
+                     * newest = the one that just appeared, which is
+                     * the ghost in almost every real case. */
+                    int order[MAX_SLOTS];
+                    int n = 0;
+                    for (int s = 0; s < MAX_SLOTS; s++)
+                        if (slot_active[s] && !slot_suppressed[s] && !slot_excess[s]) order[n++] = s;
+                    /* Oldest first: simple insertion sort by start time. */
+                    for (int i = 1; i < n; i++) {
+                        int k = order[i], j = i - 1;
+                        while (j >= 0 && slot_start_ms[order[j]] > slot_start_ms[k]) { order[j + 1] = order[j]; j--; }
+                        order[j + 1] = k;
                     }
-                    if (verbose_log && frame_buf[i].type == EV_ABS &&
-                        frame_buf[i].code == ABS_MT_TRACKING_ID && frame_buf[i].value == -1) {
-                        char vb[64];
-                        snprintf(vb, sizeof(vb), "[v] virtual release: slot %d (forwarded)\n", s);
-                        log_ring_write(vb);
+                    int kept = 0;
+                    for (int i = 0; i < n; i++) {
+                        int s = order[i];
+                        if (kept < max_fingers) { kept++; continue; }
+                        slot_excess[s] = 1;
+                        char buf[160];
+                        snprintf(buf, sizeof(buf), "slot %d suppressed as excess finger (%d visible, max %d)\n",
+                                 s, visible_all, max_fingers);
+                        log_ring_write(buf);
+                        struct input_event sel, rel;
+                        memset(&sel, 0, sizeof(sel));
+                        memset(&rel, 0, sizeof(rel));
+                        sel.type = EV_ABS; sel.code = ABS_MT_SLOT; sel.value = s;
+                        rel.type = EV_ABS; rel.code = ABS_MT_TRACKING_ID; rel.value = -1;
+                        emit(ui_fd, &sel);
+                        emit(ui_fd, &rel);
                     }
-                    emit(ui_fd, &frame_buf[i]);
-                    if (frame_buf[i].type == EV_SYN && frame_buf[i].code == SYN_REPORT) syn_sent = 1;
-                }
-                if (!syn_sent) {
+                    suppressing = 1;
+                    suppress_since_ms = now_ms();
                     struct input_event syn;
                     memset(&syn, 0, sizeof(syn));
                     syn.type = EV_SYN; syn.code = SYN_REPORT; syn.value = 0;
                     emit(ui_fd, &syn);
                 }
-            }
-
-            if (visible == 0 && blocked) {
-                log_ring_write("all visible fingers released, resuming pass-through\n");
-                blocked = 0;
+                /* While suppressing, or while waiting out the
+                 * hysteresis, forward the frame with excess slots
+                 * dropped by forward_frame() — never release the
+                 * good fingers. If this is the first excess frame,
+                 * it still goes through, so a flicker costs at
+                 * most one frame, not a whole gesture. */
+                forward_frame(ui_fd, frame_buf, frame_slot, frame_len,
+                              slot_suppressed, slot_excess, verbose_log);
+            } else {
+                excess_frames = 0;
+                if (suppressing) {
+                    /* Resume immediately — no waiting for a full
+                     * lift. The old code stayed blocked until every
+                     * finger was up, which is why a pinch that
+                     * briefly went over the limit never recovered
+                     * cleanly. */
+                    for (int s = 0; s < MAX_SLOTS; s++) slot_excess[s] = 0;
+                    suppressing = 0;
+                    log_ring_write("excess fingers gone, resuming pass-through\n");
+                }
+                forward_frame(ui_fd, frame_buf, frame_slot, frame_len,
+                              slot_suppressed, slot_excess, verbose_log);
             }
 
             frame_len = 0;

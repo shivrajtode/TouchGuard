@@ -3,5 +3,5 @@
   "versionCode": 35,
   "zipUrl": "https://github.com/shivrajtode/TouchGuard/releases/download/v3.14/TouchGuard-v3.14.zip",
   "changelog": "https://raw.githubusercontent.com/shivrajtode/TouchGuard/main/LATEST.md",
-  "summary": "When a touch gets stuck, the filter now stops for a few seconds and restarts by itself (tunable, or off). Plus the new Material 3 Expressive control panel."
+  "summary": "Universal pinch-zoom fix, universal touchscreen detection, a status that works on every ROM, and a new Fix TouchGuard tab that finds and repairs the filter on the device."
 }

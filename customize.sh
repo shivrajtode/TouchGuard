@@ -2,61 +2,26 @@
 # TouchGuard installer. Silent on a normal successful install -- only
 # prints anything if something actually needs your attention.
 
+# v3.14: universal detection lives in detect-touch.sh — /proc + sysfs
+# scoring, not a hard-coded name list and not getevent alone. It prints
+# best-first lines "score|/dev/input/eventN|Name|type". Keep the whole
+# candidate list so launch.sh / fix-touchguard.sh can retry the next
+# candidate at boot instead of giving up on one name.
 FOUND_NAME=""
-PATTERNS="nvt novatek goodix synaptics focaltech ft5 gt9 cyttsp atmel touchscreen touch_dev"
-OWN_NAME="TouchGuard Virtual Touchscreen"
-
-# Pass 1: prefer a device whose name matches a known touch-driver pattern
-# AND reports real multitouch capability -- fastest path on common phones.
-for dev in /sys/class/input/event*; do
-  [ -f "$dev/device/name" ] || continue
-  NAME="$(cat "$dev/device/name" 2>/dev/null)"
-  [ -z "$NAME" ] && continue
-  [ "$NAME" = "$OWN_NAME" ] && continue
-  LOWER="$(echo "$NAME" | tr 'A-Z' 'a-z')"
-  for p in $PATTERNS; do
-    case "$LOWER" in
-      *"$p"*)
-        NODE="/dev/input/$(basename "$dev")"
-        if getevent -pl "$NODE" 2>/dev/null | grep -q ABS_MT_SLOT; then
-          FOUND_NAME="$NAME"
-        fi
-        ;;
-    esac
-    [ -n "$FOUND_NAME" ] && break
-  done
-  [ -n "$FOUND_NAME" ] && break
-done
-
-# Pass 2: nothing matched a known name (different vendor/driver -- e.g. a
-# tablet with its own panel). Fall back to pure capability detection: any
-# device reporting the defining multitouch axes IS a touchscreen, whatever
-# it's called. This is what makes install work unmodified across devices.
-# Explicitly excludes our own virtual device by name -- it deliberately
-# reports these same axes (that's what makes it a valid replacement), so
-# without this exclusion a reflash catching a still-alive prior instance
-# mid-transition would detect itself and deadlock forever on boot.
-if [ -z "$FOUND_NAME" ]; then
-  for dev in /sys/class/input/event*; do
-    [ -f "$dev/device/name" ] || continue
-    NAME="$(cat "$dev/device/name" 2>/dev/null)"
-    [ -z "$NAME" ] && continue
-    [ "$NAME" = "$OWN_NAME" ] && continue
-    NODE="/dev/input/$(basename "$dev")"
-    CAPS="$(getevent -pl "$NODE" 2>/dev/null)"
-    if echo "$CAPS" | grep -q ABS_MT_SLOT \
-       && echo "$CAPS" | grep -q ABS_MT_POSITION_X \
-       && echo "$CAPS" | grep -q ABS_MT_POSITION_Y; then
-      FOUND_NAME="$NAME"
-      break
-    fi
-  done
+CANDIDATES=""
+if [ -x "$MODPATH/detect-touch.sh" ]; then
+  CANDIDATES="$(sh "$MODPATH/detect-touch.sh" 2>/dev/null)"
+fi
+if [ -n "$CANDIDATES" ]; then
+  echo "$CANDIDATES" > "$MODPATH/touchguard.candidates"
+  FOUND_NAME="$(echo "$CANDIDATES" | head -n 1 | cut -d'|' -f3)"
 fi
 
 if [ -z "$FOUND_NAME" ]; then
   ui_print "TouchGuard: could not auto-detect a touchscreen device."
-  ui_print "  Run: su -c 'cat /sys/class/input/event*/device/name'"
-  ui_print "  then set TS_NAME in $MODPATH/touchguard.conf by hand."
+  ui_print "  Open the Fix TouchGuard tab in the WebUI — it re-runs"
+  ui_print "  detection and repairs this, or set TS_NAME in"
+  ui_print "  $MODPATH/touchguard.conf by hand."
   FOUND_NAME="UNKNOWN"
 fi
 
@@ -73,10 +38,12 @@ echo "TS_NAME=\"$FOUND_NAME\"" > "$MODPATH/touchguard.conf"
 # either way this costs nothing and can't leave a broken binary in place.
 #
 # The usage line also lists the daemon's feature markers. A bundled binary that
-# runs fine but lacks "stuck-touch-pause" was built before that feature existed:
-# it is set aside, a fresh build from source is preferred when a compiler is
-# already there, and the old binary is put back if not. So an upgrade can never
-# leave a device without a working filter.
+# runs fine but lacks "universal-pinch-fix" is the v3.13 binary: it is set
+# aside, a fresh build from source is preferred when a compiler is already
+# there, and the old binary is put back if not. So an upgrade can never
+# leave a device without a working filter — but the old binary has no
+# v3.14 pinch fix and writes no pidfile, which is also why the v3.14
+# WebUI was slow until the status check was fixed to use pgrep first.
 PREBUILT_OK=0
 PREBUILT_OLD=0
 if [ -f "$MODPATH/prebuilt/touchguard-arm64" ] && [ "$(uname -m)" = "aarch64" ]; then
@@ -84,7 +51,7 @@ if [ -f "$MODPATH/prebuilt/touchguard-arm64" ] && [ "$(uname -m)" = "aarch64" ];
   chmod 755 "$MODPATH/touchguard"
   PB_OUT="$("$MODPATH/touchguard" 2>&1)"
   case "$PB_OUT" in
-    *usage:*stuck-touch-pause*)
+    *usage:*universal-pinch-fix*)
       PREBUILT_OK=1 ;;
     *usage:*)
       PREBUILT_OLD=1
@@ -145,7 +112,7 @@ if [ -f "$MODPATH/touchguard.bundled" ]; then
   fi
 fi
 
-chmod 755 "$MODPATH/build.sh" "$MODPATH/launch.sh" "$MODPATH/service.sh" "$MODPATH/uninstall.sh" 2>/dev/null
+chmod 755 "$MODPATH/build.sh" "$MODPATH/launch.sh" "$MODPATH/service.sh" "$MODPATH/uninstall.sh" "$MODPATH/detect-touch.sh" "$MODPATH/fix-touchguard.sh" 2>/dev/null
 chmod -R 755 "$MODPATH/webroot" 2>/dev/null
 
 [ -f "$MODPATH/max_fingers.conf" ]  || echo "2"    > "$MODPATH/max_fingers.conf"
