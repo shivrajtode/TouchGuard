@@ -1,7 +1,7 @@
 {
-  "version": "v3.14",
-  "versionCode": 35,
-  "zipUrl": "https://github.com/shivrajtode/TouchGuard/releases/download/v3.14/TouchGuard-v3.14.zip",
+  "version": "v3.14.1",
+  "versionCode": 36,
+  "zipUrl": "https://github.com/shivrajtode/TouchGuard/releases/download/v3.14.1/TouchGuard-v3.14.1.zip",
   "changelog": "https://raw.githubusercontent.com/shivrajtode/TouchGuard/main/LATEST.md",
-  "summary": "Universal pinch-zoom fix, universal touchscreen detection, a status that works on every ROM, and a new Fix TouchGuard tab that finds and repairs the filter on the device."
+  "summary": "v3.14.1: same v3.14 code, re-released as an immutable release so KernelSU Modules can list it. Universal pinch-zoom fix, universal touchscreen detection, fast status, and the new Fix TouchGuard tab."
 }
