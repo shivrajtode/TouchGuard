@@ -5,6 +5,9 @@ turned out to be wrong, and why. Kept complete on purpose: if you're
 trying to understand *why* something is built the way it is, the reason
 is usually a bug further down this file.
 
+## v3.14.1: immutable re-release of v3.14 (for KernelSU Modules)
+Same code as v3.14, nothing changed in the filter, detection, or WebUI. v3.14 was published before release immutability was turned on in the repo, so KernelSU Modules refused it. This re-release publishes the identical v3.14 module as v3.14.1 / versionCode 36 from an immutable release, so it can be listed there.
+
 ## v3.14: universal pinch fix, universal detection, and a Fix TouchGuard tab
 
 This release is universal on purpose, for all ~3,000 users, not for one
