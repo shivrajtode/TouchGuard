@@ -1,0 +1,12 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/KernelSU-Modules/tools/main/schemas/module.schema.json
+schemaVersion: 1
+id: touchguard
+name: TouchGuard - Ghost Touch Blocker
+summary: Stops phantom touches before they reach your apps. Real taps, swipes and holds pass through untouched.
+description: README.md
+homepage: https://github.com/shivrajtode/TouchGuard
+support: https://github.com/shivrajtode/TouchGuard/issues
+tags: [touchscreen, gaming, ghost-touch, fix]
+authors:
+  - name: Shivraj
+    url: https://github.com/shivrajtode
