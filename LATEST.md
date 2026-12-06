@@ -1,4 +1,4 @@
-## v3.14.1: same as v3.14, re-released immutable for KernelSU Modules listing. No code changes.
+## v3.14.1: universal pinch fix, universal detection, and a Fix TouchGuard tab
 
 ## v3.14: pinch zoom, detection and status — fixed for everyone, plus Fix TouchGuard
 
