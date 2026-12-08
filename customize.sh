@@ -38,12 +38,12 @@ echo "TS_NAME=\"$FOUND_NAME\"" > "$MODPATH/touchguard.conf"
 # either way this costs nothing and can't leave a broken binary in place.
 #
 # The usage line also lists the daemon's feature markers. A bundled binary that
-# runs fine but lacks "universal-pinch-fix" is the v3.13 binary: it is set
+# runs fine but lacks "excess-immediate" is older than v3.14.2: it is set
 # aside, a fresh build from source is preferred when a compiler is already
 # there, and the old binary is put back if not. So an upgrade can never
-# leave a device without a working filter — but the old binary has no
-# v3.14 pinch fix and writes no pidfile, which is also why the v3.14
-# WebUI was slow until the status check was fixed to use pgrep first.
+# leave a device without a working filter — but the old binary has the
+# v3.14 excess bug (extra fingers leak through on touch-down) and, for
+# v3.13, no pinch fix and no pidfile.
 PREBUILT_OK=0
 PREBUILT_OLD=0
 if [ -f "$MODPATH/prebuilt/touchguard-arm64" ] && [ "$(uname -m)" = "aarch64" ]; then
@@ -51,13 +51,17 @@ if [ -f "$MODPATH/prebuilt/touchguard-arm64" ] && [ "$(uname -m)" = "aarch64" ];
   chmod 755 "$MODPATH/touchguard"
   PB_OUT="$("$MODPATH/touchguard" 2>&1)"
   case "$PB_OUT" in
-    *usage:*universal-pinch-fix*)
+    *usage:*excess-immediate*)
       PREBUILT_OK=1 ;;
     *usage:*)
       PREBUILT_OLD=1
       mv -f "$MODPATH/touchguard" "$MODPATH/touchguard.bundled" ;;
     *)
-      rm -f "$MODPATH/touchguard" ;;
+      # Binary would not run at all on this device (wrong libc/linker,
+      # corrupted file, etc.) — set it aside, try a source build, and
+      # fall back to the old working binary below if that fails.
+      PREBUILT_OLD=1
+      mv -f "$MODPATH/touchguard" "$MODPATH/touchguard.bundled" ;;
   esac
 fi
 
@@ -105,11 +109,29 @@ if [ -f "$MODPATH/touchguard.bundled" ]; then
   if [ -x "$MODPATH/touchguard" ]; then
     rm -f "$MODPATH/touchguard.bundled"
   else
-    mv -f "$MODPATH/touchguard.bundled" "$MODPATH/touchguard"
-    chmod 755 "$MODPATH/touchguard"
-    ui_print "TouchGuard: using the bundled binary. It works, but it can't do the"
-    ui_print "  stuck-touch pause yet. To enable that: su -c 'sh $MODPATH/build.sh'"
+    # Only restore the set-aside binary if it actually runs — a
+    # binary that would not run at all is worse than no binary.
+    if "$MODPATH/touchguard.bundled" 2>&1 | grep -q "usage:"; then
+      mv -f "$MODPATH/touchguard.bundled" "$MODPATH/touchguard"
+      chmod 755 "$MODPATH/touchguard"
+      ui_print "TouchGuard: using the bundled binary. It works, but it can't do the"
+      ui_print "  stuck-touch pause yet. To enable that: su -c 'sh $MODPATH/build.sh'"
+    else
+      rm -f "$MODPATH/touchguard.bundled"
+    fi
   fi
+fi
+
+# Last resort: if there is still no working binary at all, use the old
+# v3.13 binary kept in the zip (prebuilt/touchguard-arm64-v313). It is
+# known to run on Android — no Termux, no compiler needed. It works,
+# just without the v3.14/3.14.2 fixes, so the user is never left with
+# no filter at all.
+if [ ! -x "$MODPATH/touchguard" ] && [ -f "$MODPATH/prebuilt/touchguard-arm64-v313" ]; then
+  cp -f "$MODPATH/prebuilt/touchguard-arm64-v313" "$MODPATH/touchguard"
+  chmod 755 "$MODPATH/touchguard"
+  ui_print "TouchGuard: using the old bundled binary as a fallback."
+  ui_print "  To get the newest fix: from Termux run su -c 'sh $MODPATH/build.sh'"
 fi
 
 chmod 755 "$MODPATH/build.sh" "$MODPATH/launch.sh" "$MODPATH/service.sh" "$MODPATH/uninstall.sh" "$MODPATH/detect-touch.sh" "$MODPATH/fix-touchguard.sh" 2>/dev/null

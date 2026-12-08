@@ -1,25 +1,24 @@
-## v3.14.1: universal pinch fix, universal detection, and a Fix TouchGuard tab
+## v3.14.2: excess fingers blocked on touch-down, not only while moving
 
-## v3.14: pinch zoom, detection and status — fixed for everyone, plus Fix TouchGuard
+At a limit of 1, a 2nd finger touched down and stayed — it reached
+apps until it started moving, then flickered in and out. Same at
+every limit: 3rd and 4th fingers at a limit of 2 did the same.
 
-Pinch-zoom at a limit of 2 used to wander on all devices. It was not a
-3rd ghost touch: the daemon sent the wrong slot before forwarding a
-frame, split pinches with its own SYN in the middle, stalled on log
-flushes, and dropped moves when uinput was briefly busy. v3.14 fixes
-all of that, and only suppresses the newest excess fingers — the first
-two keep working, and the filter resumes the moment the extra finger
-lifts.
+It was in the daemon, not in one driver: v3.14 waited 2 frames
+before suppressing an excess finger, so a still finger sent no
+further frame to trigger it, and it counted visible fingers
+excluding already-suppressed slots, so suppression cleared
+itself the next frame and re-applied. v3.14.2 suppresses the
+newest excess finger on the very first over-limit frame, keeps
+it suppressed until a finger actually lifts, and suppresses a
+new excess finger even while another is already suppressed.
+The oldest fingers — the ones already down — always keep passing.
 
-Touchscreen detection is now universal, from /proc + sysfs, with a
-candidate list the supervisor retries at boot, including Type A panels
-with no slot axis. The Home status no longer depends on pgrep or on
-parsing /proc/<pid>/stat, so "starts but UI says off" should not
-happen on any ROM.
+Plus everything in v3.14.1: universal pinch fix, universal
+touchscreen detection, a status that works on every ROM, and
+the Fix TouchGuard tab.
 
-New in the WebUI: a **Fix TouchGuard** tab. One tap finds your
-touchscreen, checks the binary, settings, supervisor and virtual
-touchscreen, fixes what it can, and starts the filter again.
-
-Tested in a VM only (compile, shell syntax, synthetic detection
-fixtures, slot logic traced). NOT yet run on a real device — please
-test pinch, Start/Stop, and the Fix tab, and report back.
+Tested in a VM only (compile, synthetic excess-finger harness:
+1-finger, 2nd down still, 2nd moving, 3rd/4th at limit 2,
+slot reuse — all passed). NOT yet run on a real device — please
+test the test field at limit 1 and 2 and report back.

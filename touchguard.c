@@ -14,12 +14,18 @@
  *   the middle of one, so it cannot split a pinch with an extra SYN.
  * - emit() retries EINTR and a briefly-busy uinput (EAGAIN) instead
  *   of silently dropping the event.
- * - Excess fingers are suppressed per-slot, with hysteresis: 2
- *   consecutive over-limit frames before acting, only the newest
- *   excess slots are released, the first max_fingers keep passing,
- *   and suppression clears the moment visible drops back to the
- *   limit. The old all-or-nothing block (release everything, wait
- *   for a full lift) is gone.
+ * - Excess fingers are suppressed per-slot, immediately, on the
+ *   very first over-limit frame: only the newest excess slots are
+ *   released, the first max_fingers keep passing, and suppression
+ *   stays on until a finger actually lifts. The old all-or-nothing
+ *   block (release everything, wait for a full lift) is gone.
+ *   v3.14.2: v3.14 waited 2 frames before acting, and counted
+ *   visible fingers *excluding* already-suppressed slots, so the
+ *   count dropped back to the limit the frame after suppressing
+ *   and the suppression cleared itself. The excess finger leaked
+ *   through on touch-down (no new frame arrives while it is
+ *   still), then flickered in and out while it moved. See
+ *   CHANGELOG.md.
  * - Type A panels (no ABS_MT_SLOT) no longer fail setup: the daemon
  *   translates SYN_MT_REPORT-delimited contacts to Type B slots on
  *   the virtual device. Best-effort only — see CHANGELOG.md.
@@ -88,10 +94,13 @@
 #define SUPERVISOR_PID_FILE TG_TMPDIR "/touchguard-supervisor.pid"
 #define STATUS_FILE       TG_MODDIR "/touchguard.status"
 #define LOG_FILE          TG_MODDIR "/touchguard.log"
-/* Hysteresis for excess fingers: act only after this many consecutive
- * SYN frames over the limit, so a one-frame ghost flicker never
- * interrupts a real gesture. */
-#define EXCESS_FRAMES     2
+/* Excess fingers are suppressed on the first over-limit frame.
+ * No hysteresis: a one-frame ghost that appears above the limit
+ * is exactly what should be released, and the fingers that were
+ * already down (the oldest) are never the ones suppressed, so a
+ * real gesture is not interrupted. Waiting even one frame leaks
+ * the touch-down itself, because a still finger sends no further
+ * frame to trigger the suppression later. */
 
 /* Fast circular log buffer — no blocking I/O in the event loop */
 #define LOG_RING_SIZE 32768
@@ -403,13 +412,71 @@ static int count_visible(int slot_active[MAX_SLOTS], int slot_suppressed[MAX_SLO
  * slots. The old code had only one suppression list; v3.14 keeps the
  * two separate so clearing an excess suppression never un-hides a
  * genuinely stuck contact, and vice versa. */
-static int count_visible_all(int slot_active[MAX_SLOTS], int slot_suppressed[MAX_SLOTS],
-                             int slot_excess[MAX_SLOTS]) {
-    int c = 0;
-    for (int s = 0; s < MAX_SLOTS; s++) {
-        if (slot_active[s] && !slot_suppressed[s] && !slot_excess[s]) c++;
+/* Suppress excess fingers, immediately and persistently.
+ *
+ * Called once per SYN frame. The over-limit count MUST use
+ * count_visible() — active and not stale-hidden, regardless of
+ * whether a slot is already marked excess. v3.14 used
+ * count_visible_all() here, which excludes excess slots, so the
+ * count fell back to the limit the very next frame and the
+ * suppression cleared itself, then re-applied, then cleared
+ * again — the excess finger flickered in and out while moving,
+ * and never got suppressed at all while still.
+ *
+ * Only the newest excess slots are suppressed (oldest first =
+ * the fingers already down, which are kept). A slot that is
+ * already suppressed is left alone — no duplicate release.
+ * New excess slots that appear while already suppressing are
+ * suppressed too (v3.14 only acted when !suppressing, so a 3rd
+ * finger arriving while a 2nd was suppressed passed through).
+ * Suppression clears only when the raw visible count is back
+ * at or under the limit, i.e. a finger actually lifted.
+ * Returns 1 while suppressing, 0 otherwise. The synthetic
+ * releases are emitted without a SYN — forward_frame() emits
+ * the frame's own SYN_REPORT right after, so a gesture is
+ * never split. */
+static int suppress_excess(int ui, int slot_active[MAX_SLOTS], int slot_suppressed[MAX_SLOTS],
+                           int slot_excess[MAX_SLOTS], long long slot_start_ms[MAX_SLOTS],
+                           int max_fingers, int *suppressing, long long *suppress_since_ms) {
+    int visible_raw = count_visible(slot_active, slot_suppressed);
+    if (visible_raw <= max_fingers) {
+        for (int s = 0; s < MAX_SLOTS; s++) slot_excess[s] = 0;
+        *suppressing = 0;
+        return 0;
     }
-    return c;
+    int order[MAX_SLOTS];
+    int n = 0;
+    for (int s = 0; s < MAX_SLOTS; s++)
+        if (slot_active[s] && !slot_suppressed[s]) order[n++] = s;
+    /* Oldest first: simple insertion sort by start time. */
+    for (int i = 1; i < n; i++) {
+        int k = order[i], j = i - 1;
+        while (j >= 0 && slot_start_ms[order[j]] > slot_start_ms[k]) { order[j + 1] = order[j]; j--; }
+        order[j + 1] = k;
+    }
+    int kept = 0;
+    int newly = 0;
+    for (int i = 0; i < n; i++) {
+        int s = order[i];
+        if (kept < max_fingers) { kept++; continue; }
+        if (slot_excess[s]) continue;
+        slot_excess[s] = 1;
+        newly++;
+        char buf[160];
+        snprintf(buf, sizeof(buf), "slot %d suppressed as excess finger (%d visible, max %d)\n",
+                 s, visible_raw, max_fingers);
+        log_ring_write(buf);
+        struct input_event sel, rel;
+        memset(&sel, 0, sizeof(sel));
+        memset(&rel, 0, sizeof(rel));
+        sel.type = EV_ABS; sel.code = ABS_MT_SLOT; sel.value = s;
+        rel.type = EV_ABS; rel.code = ABS_MT_TRACKING_ID; rel.value = -1;
+        emit(ui, &sel);
+        emit(ui, &rel);
+    }
+    if (newly > 0 || !*suppressing) *suppress_since_ms = now_ms();
+    *suppressing = 1;
+    return 1;
 }
 
 static int is_per_slot_abs(unsigned short code) {
@@ -566,7 +633,7 @@ static void force_clear_if_stuck(int slot_active[MAX_SLOTS], int slot_suppressed
 #ifndef TG_UNIT_TEST
 int main(int argc, char *argv[]) {
     if (argc < 2) {
-        fprintf(stderr, "usage: %s /dev/input/eventN  [features: stuck-touch-pause universal-pinch-fix]\n", argv[0]);
+        fprintf(stderr, "usage: %s /dev/input/eventN  [features: stuck-touch-pause universal-pinch-fix excess-immediate]\n", argv[0]);
         return 1;
     }
 
@@ -674,12 +741,13 @@ int main(int argc, char *argv[]) {
     }
 
     int cur_slot = 0;
-    /* Per-slot excess suppression (v3.14), replacing the old
-     * all-or-nothing `blocked` flag. suppressing = excess slots are
-     * currently hidden; excess_frames = consecutive over-limit SYN
-     * frames seen so far (hysteresis). */
+    /* Per-slot excess suppression (v3.14, fixed in v3.14.2),
+     * replacing the old all-or-nothing `blocked` flag.
+     * suppressing = excess slots are currently hidden.
+     * v3.14.2: no hysteresis counter — suppression is immediate
+     * on the first over-limit frame, and stays on until a finger
+     * lifts (see suppress_excess()). */
     int suppressing = 0;
-    int excess_frames = 0;
     long long suppress_since_ms = 0;
     /* Type A translation state: slot assigned to the contact being
      * reported in the current frame, advancing on SYN_MT_REPORT. */
@@ -886,6 +954,12 @@ int main(int argc, char *argv[]) {
                 }
                 slot_active[cur_slot] = 0;
                 slot_suppressed[cur_slot] = 0;
+                /* v3.14.2: also clear the excess flag, so a new
+                 * finger reusing this slot number is not born
+                 * suppressed. The SYN handler clears it too once
+                 * the count is back under the limit, but the
+                 * release is the authoritative moment. */
+                slot_excess[cur_slot] = 0;
             } else if (!slot_active[cur_slot]) {
                 if (verbose_log) {
                     char vb[64];
@@ -911,78 +985,26 @@ int main(int argc, char *argv[]) {
         }
 
         if (ev.type == EV_SYN && ev.code == SYN_REPORT) {
-            /* Visible here means active and not stale-hidden; excess
-             * suppression is decided below, from the same count. */
-            int visible_all = count_visible_all(slot_active, slot_suppressed, slot_excess);
-
-            if (visible_all > max_fingers) {
-                /* Hysteresis: a one-frame flicker above the limit is
-                 * the common ghost case, and acting on it is what
-                 * used to kill a pinch. Wait for a second
-                 * consecutive over-limit frame before suppressing. */
-                excess_frames++;
-                if (excess_frames >= EXCESS_FRAMES && !suppressing) {
-                    /* Suppress ONLY the newest excess slots. Oldest
-                     * first = the fingers that were already down;
-                     * newest = the one that just appeared, which is
-                     * the ghost in almost every real case. */
-                    int order[MAX_SLOTS];
-                    int n = 0;
-                    for (int s = 0; s < MAX_SLOTS; s++)
-                        if (slot_active[s] && !slot_suppressed[s] && !slot_excess[s]) order[n++] = s;
-                    /* Oldest first: simple insertion sort by start time. */
-                    for (int i = 1; i < n; i++) {
-                        int k = order[i], j = i - 1;
-                        while (j >= 0 && slot_start_ms[order[j]] > slot_start_ms[k]) { order[j + 1] = order[j]; j--; }
-                        order[j + 1] = k;
-                    }
-                    int kept = 0;
-                    for (int i = 0; i < n; i++) {
-                        int s = order[i];
-                        if (kept < max_fingers) { kept++; continue; }
-                        slot_excess[s] = 1;
-                        char buf[160];
-                        snprintf(buf, sizeof(buf), "slot %d suppressed as excess finger (%d visible, max %d)\n",
-                                 s, visible_all, max_fingers);
-                        log_ring_write(buf);
-                        struct input_event sel, rel;
-                        memset(&sel, 0, sizeof(sel));
-                        memset(&rel, 0, sizeof(rel));
-                        sel.type = EV_ABS; sel.code = ABS_MT_SLOT; sel.value = s;
-                        rel.type = EV_ABS; rel.code = ABS_MT_TRACKING_ID; rel.value = -1;
-                        emit(ui_fd, &sel);
-                        emit(ui_fd, &rel);
-                    }
-                    suppressing = 1;
-                    suppress_since_ms = now_ms();
-                    struct input_event syn;
-                    memset(&syn, 0, sizeof(syn));
-                    syn.type = EV_SYN; syn.code = SYN_REPORT; syn.value = 0;
-                    emit(ui_fd, &syn);
-                }
-                /* While suppressing, or while waiting out the
-                 * hysteresis, forward the frame with excess slots
-                 * dropped by forward_frame() — never release the
-                 * good fingers. If this is the first excess frame,
-                 * it still goes through, so a flicker costs at
-                 * most one frame, not a whole gesture. */
-                forward_frame(ui_fd, frame_buf, frame_slot, frame_len,
-                              slot_suppressed, slot_excess, verbose_log);
-            } else {
-                excess_frames = 0;
-                if (suppressing) {
-                    /* Resume immediately — no waiting for a full
-                     * lift. The old code stayed blocked until every
-                     * finger was up, which is why a pinch that
-                     * briefly went over the limit never recovered
-                     * cleanly. */
-                    for (int s = 0; s < MAX_SLOTS; s++) slot_excess[s] = 0;
-                    suppressing = 0;
-                    log_ring_write("excess fingers gone, resuming pass-through\n");
-                }
-                forward_frame(ui_fd, frame_buf, frame_slot, frame_len,
-                              slot_suppressed, slot_excess, verbose_log);
+            /* v3.14.2: suppress excess fingers immediately, on this
+             * very frame, and keep them suppressed until a finger
+             * lifts. suppress_excess() counts raw visible fingers
+             * (ignoring the excess flag), so it cannot clear itself.
+             * The frame is then forwarded with excess slots dropped
+             * by forward_frame() — never the good fingers. No extra
+             * SYN is emitted here: forward_frame() sends the
+             * frame's own SYN_REPORT, so a gesture is never split. */
+            int was_suppressing = suppressing;
+            suppress_excess(ui_fd, slot_active, slot_suppressed, slot_excess,
+                            slot_start_ms, max_fingers, &suppressing, &suppress_since_ms);
+            if (was_suppressing && !suppressing) {
+                /* Resume immediately — no waiting for a full lift.
+                 * The old code stayed blocked until every finger
+                 * was up, which is why a pinch that briefly went
+                 * over the limit never recovered cleanly. */
+                log_ring_write("excess fingers gone, resuming pass-through\n");
             }
+            forward_frame(ui_fd, frame_buf, frame_slot, frame_len,
+                          slot_suppressed, slot_excess, verbose_log);
 
             frame_len = 0;
         }

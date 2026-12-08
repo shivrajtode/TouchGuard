@@ -5,6 +5,61 @@ turned out to be wrong, and why. Kept complete on purpose: if you're
 trying to understand *why* something is built the way it is, the reason
 is usually a bug further down this file.
 
+## v3.14.2: excess fingers blocked on touch-down, not only while moving
+
+Reported 2026-12-08 with a screen recording of the WebUI test
+field at limit 1: a 2nd finger touched down and stayed — it
+reached apps (test field showed 2 down) until it started moving,
+then it flickered in and out. Same at every limit: 3rd/4th
+fingers at limit 2 did the same.
+
+It was in the daemon, not in one driver, and it was v3.14's own
+excess logic:
+
+1. Hysteresis: v3.14 waited 2 consecutive over-limit SYN frames
+   before suppressing. A still finger sends no further frame
+   after its touch-down, so there was never a 2nd frame to
+   trigger suppression — it leaked through until it moved.
+2. Self-clearing count: the over-limit check used
+   count_visible_all(), which excludes already-suppressed slots.
+   The frame after suppressing, the count fell back to the
+   limit, the else-branch cleared the suppression, the next
+   frame re-applied it, and so on — the excess finger flickered
+   in and out while moving.
+3. While suppressing, a new excess finger was never suppressed
+   (the code only acted when !suppressing), so a 3rd finger
+   arriving while a 2nd was suppressed passed through.
+
+Fix: excess fingers are suppressed on the very first over-limit
+frame, in a new suppress_excess() helper. The count uses
+count_visible() — active and not stale-hidden, regardless of
+the excess flag — so suppression stays on until a finger
+actually lifts. New excess slots are suppressed even while
+already suppressing. The oldest fingers are always kept, the
+newest excess are released, and no extra SYN is emitted — the
+frame's own SYN_REPORT follows, so a gesture is never split.
+A slot's excess flag is also cleared on its release, so a new
+finger reusing that slot number is not born suppressed.
+
+Tested in a VM only: compile with gcc -O2 -Wall -Wextra (clean),
+plus a synthetic harness driving suppress_excess() +
+forward_frame() through the exact video scenario — 1 finger,
+2nd down still, 2nd moving x3, 1st moving while 2nd held,
+slot reuse, then max=2 pinch with 3rd/4th fingers — all 22
+checks passed. NOT yet run on a real device.
+
+No Termux needed for this fix: the zip now bundles a real
+v3.14.2 arm64 binary (cross-compiled in the VM with
+aarch64-linux-gnu-gcc -static, verified under qemu-aarch64 —
+prints the new "excess-immediate" usage marker), so a normal
+flash installs the fix with no compiler. The old v3.13 binary
+is kept in the zip as prebuilt/touchguard-arm64-v313 as a
+last-resort fallback if the new binary will not run and no
+compiler is found. Static glibc binary, untested on a real
+Android device yet — please test on device and report back;
+if it fails to start, the installer falls back to the old
+binary, and a Termux build (build.sh) still works.
+
 ## v3.14.1: universal pinch fix, universal detection, and a Fix TouchGuard tab
 
 Pinch-zoom at a limit of 2 no longer wanders, touchscreen detection works on all devices, the Home status is fast and correct on every ROM, and the new Fix TouchGuard tab finds and repairs the filter on the device.

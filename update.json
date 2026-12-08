@@ -1,7 +1,7 @@
 {
-  "version": "v3.14.1",
-  "versionCode": 36,
-  "zipUrl": "https://github.com/shivrajtode/TouchGuard/releases/download/v3.14.1/TouchGuard-v3.14.1.zip",
+  "version": "v3.14.2",
+  "versionCode": 37,
+  "zipUrl": "https://github.com/shivrajtode/TouchGuard/releases/download/v3.14.2/TouchGuard-v3.14.2.zip",
   "changelog": "https://raw.githubusercontent.com/shivrajtode/TouchGuard/main/LATEST.md",
-  "summary": "Universal pinch-zoom fix, universal touchscreen detection, a status that works on every ROM, and a new Fix TouchGuard tab that finds and repairs the filter on the device."
+  "summary": "Excess fingers are now blocked on touch-down, not only while moving. Plus the v3.14.1 universal pinch fix, universal detection, status on every ROM, and Fix TouchGuard tab."
 }
