@@ -26,6 +26,23 @@
  *   through on touch-down (no new frame arrives while it is
  *   still), then flickered in and out while it moved. See
  *   CHANGELOG.md.
+ * - v3.14.3: an excess finger is quarantined until IT lifts.
+ *   v3.14.2 cleared every excess flag as soon as the raw count
+ *   fell back to the limit, so when the kept finger lifted
+ *   first, a still-down excess/ghost finger was promoted and
+ *   its next move reached Android as a brand-new touch (its
+ *   touch-down had been dropped, and raw BTN_TOUCH was still
+ *   1 because the excess finger was physically down). Now
+ *   admission is decided once, at touch-down: the first
+ *   max_fingers are admitted, every later finger is excess
+ *   for its whole contact. A new finger is admitted as soon
+ *   as an admitted place is free, even while quarantined
+ *   ghost fingers are still down -- the user's real touch
+ *   must never wait for ghosts to lift. Existing admitted
+ *   fingers keep passing, so a pinch is not killed.
+ *   BTN_TOUCH on the
+ *   virtual device is synthesised from admitted fingers
+ *   only; the raw BTN_TOUCH is never forwarded.
  * - Type A panels (no ABS_MT_SLOT) no longer fail setup: the daemon
  *   translates SYN_MT_REPORT-delimited contacts to Type B slots on
  *   the virtual device. Best-effort only — see CHANGELOG.md.
@@ -191,6 +208,12 @@ static int read_screen_on(const char *path) {
  * here (not in main) so every helper that emits a SLOT event —
  * forward_frame, stale-hide, excess release — can keep it in sync. */
 static int virtual_slot = -1;
+/* Virtual BTN_TOUCH state. Synthesised from admitted fingers
+ * only (v3.14.3): the raw BTN_TOUCH stays 1 while any excess
+ * finger is physically down, even after every admitted finger
+ * has lifted, which made Android treat the next excess move
+ * as a live touch. */
+static int virtual_btn = 0;
 
 /* Write one event, retrying EINTR and a briefly-busy uinput. The old
  * code silently dropped the event on the first EAGAIN, which is
@@ -274,6 +297,7 @@ static void remove_status_files(void) {
     unlink(PID_FILE);
     unlink(STATUS_FILE);
     virtual_slot = -1;
+    virtual_btn = 0;
 }
 
 static void do_cleanup(void) {
@@ -408,60 +432,106 @@ static int count_visible(int slot_active[MAX_SLOTS], int slot_suppressed[MAX_SLO
     return c;
 }
 
-/* Visible fingers excluding both stale-hidden and excess-suppressed
- * slots. The old code had only one suppression list; v3.14 keeps the
- * two separate so clearing an excess suppression never un-hides a
- * genuinely stuck contact, and vice versa. */
-/* Suppress excess fingers, immediately and persistently.
+/* Fingers Android is actually being shown: admitted at touch-down
+ * and not stale-hidden since. Excess/quarantined fingers never
+ * count here, however long they stay down. */
+static int count_admitted(int slot_active[MAX_SLOTS], int slot_admitted[MAX_SLOTS],
+                          int slot_suppressed[MAX_SLOTS]) {
+    int c = 0;
+    for (int s = 0; s < MAX_SLOTS; s++) {
+        if (slot_active[s] && slot_admitted[s] && !slot_suppressed[s]) c++;
+    }
+    return c;
+}
+
+/* Emit BTN_TOUCH on the virtual device iff the admitted-finger
+ * count says it changed. No SYN here: the caller is either inside
+ * a frame (forward_frame emits the frame SYN right after) or
+ * emits its own SYN immediately after calling this. */
+static void emit_btn_touch(int ui, int admitted_count) {
+    int want = admitted_count > 0 ? 1 : 0;
+    if (want == virtual_btn) return;
+    struct input_event btn;
+    memset(&btn, 0, sizeof(btn));
+    btn.type = EV_KEY; btn.code = BTN_TOUCH; btn.value = want;
+    emit(ui, &btn);
+    virtual_btn = want;
+}
+
+/* Admission control, decided once per contact at touch-down.
  *
- * Called once per SYN frame. The over-limit count MUST use
- * count_visible() — active and not stale-hidden, regardless of
- * whether a slot is already marked excess. v3.14 used
- * count_visible_all() here, which excludes excess slots, so the
- * count fell back to the limit the very next frame and the
- * suppression cleared itself, then re-applied, then cleared
- * again — the excess finger flickered in and out while moving,
- * and never got suppressed at all while still.
+ * Called once per SYN frame, before the frame is forwarded.
+ * The first max_fingers contacts are admitted and keep passing
+ * for their whole contact. Every contact that arrives while
+ * the limit is already admitted is quarantined as excess for
+ * ITS WHOLE CONTACT: it is never promoted when an admitted
+ * finger lifts. But a NEW contact is admitted as soon as an
+ * admitted place is free, even while quarantined ghost
+ * contacts are still down -- the user's real touch must never
+ * be blocked waiting for ghosts to lift. The quarantined
+ * contacts stay dropped the whole time; only the new contact
+ * passes.
  *
- * Only the newest excess slots are suppressed (oldest first =
- * the fingers already down, which are kept). A slot that is
- * already suppressed is left alone — no duplicate release.
- * New excess slots that appear while already suppressing are
- * suppressed too (v3.14 only acted when !suppressing, so a 3rd
- * finger arriving while a 2nd was suppressed passed through).
- * Suppression clears only when the raw visible count is back
- * at or under the limit, i.e. a finger actually lifted.
- * Returns 1 while suppressing, 0 otherwise. The synthetic
- * releases are emitted without a SYN — forward_frame() emits
- * the frame's own SYN_REPORT right after, so a gesture is
- * never split. */
+ * v3.14.2 instead re-decided from scratch every frame and
+ * cleared all excess flags once the raw count fell back to
+ * the limit. So at limit 1: real finger down, ghost fingers
+ * blocked; real finger lifted first; the still-down ghost
+ * became the "1 allowed finger", its touch-down had already
+ * been dropped and raw BTN_TOUCH was still 1, so its next
+ * move landed in Android as a new touch -- and the next new
+ * finger during the burst was admitted the same way. Touches
+ * kept coming and going with no real finger on the screen.
+ *
+ * Existing admitted fingers are never disturbed by a burst,
+ * so a 2-finger pinch at limit 2 survives a 3rd ghost finger,
+ * and if one pinch finger lifts, a new real finger can take
+ * its place while the ghost stays quarantined. The synthetic
+ * releases are emitted without a SYN -- forward_frame()
+ * emits the frame's own SYN_REPORT right after, so a gesture
+ * is never split. Returns 1 while any excess contact is down
+ * (for the failsafe timer), 0 otherwise. */
 static int suppress_excess(int ui, int slot_active[MAX_SLOTS], int slot_suppressed[MAX_SLOTS],
-                           int slot_excess[MAX_SLOTS], long long slot_start_ms[MAX_SLOTS],
+                           int slot_excess[MAX_SLOTS], int slot_admitted[MAX_SLOTS],
+                           long long slot_seq[MAX_SLOTS],
                            int max_fingers, int *suppressing, long long *suppress_since_ms) {
     int visible_raw = count_visible(slot_active, slot_suppressed);
-    if (visible_raw <= max_fingers) {
-        for (int s = 0; s < MAX_SLOTS; s++) slot_excess[s] = 0;
-        *suppressing = 0;
-        return 0;
+
+    /* A contact that has lifted loses its admission/quarantine
+     * here as well as at the release event itself, so a reused
+     * slot number is never born admitted or born quarantined.
+     * This is per-slot only: other still-down excess contacts
+     * keep their quarantine. */
+    for (int s = 0; s < MAX_SLOTS; s++) {
+        if (!slot_active[s]) { slot_admitted[s] = 0; slot_excess[s] = 0; }
     }
+
+    /* Admission is by admitted places only, never by raw
+     * visible count: quarantined ghosts still down do not
+     * block a new real finger from taking a free place. */
+    int admitted = count_admitted(slot_active, slot_admitted, slot_suppressed);
+
+    /* New contacts this frame, in arrival order (slot_seq is
+     * assigned when the touch-down event is read, so contacts
+     * that land in the same frame keep their real order). */
     int order[MAX_SLOTS];
     int n = 0;
     for (int s = 0; s < MAX_SLOTS; s++)
-        if (slot_active[s] && !slot_suppressed[s]) order[n++] = s;
-    /* Oldest first: simple insertion sort by start time. */
+        if (slot_active[s] && !slot_admitted[s] && !slot_excess[s] && !slot_suppressed[s])
+            order[n++] = s;
     for (int i = 1; i < n; i++) {
         int k = order[i], j = i - 1;
-        while (j >= 0 && slot_start_ms[order[j]] > slot_start_ms[k]) { order[j + 1] = order[j]; j--; }
+        while (j >= 0 && slot_seq[order[j]] > slot_seq[k]) { order[j + 1] = order[j]; j--; }
         order[j + 1] = k;
     }
-    int kept = 0;
-    int newly = 0;
+
     for (int i = 0; i < n; i++) {
         int s = order[i];
-        if (kept < max_fingers) { kept++; continue; }
-        if (slot_excess[s]) continue;
+        if (admitted < max_fingers) {
+            slot_admitted[s] = 1;
+            admitted++;
+            continue;
+        }
         slot_excess[s] = 1;
-        newly++;
         char buf[160];
         snprintf(buf, sizeof(buf), "slot %d suppressed as excess finger (%d visible, max %d)\n",
                  s, visible_raw, max_fingers);
@@ -474,9 +544,14 @@ static int suppress_excess(int ui, int slot_active[MAX_SLOTS], int slot_suppress
         emit(ui, &sel);
         emit(ui, &rel);
     }
-    if (newly > 0 || !*suppressing) *suppress_since_ms = now_ms();
-    *suppressing = 1;
-    return 1;
+
+    int any_excess = 0;
+    for (int s = 0; s < MAX_SLOTS; s++)
+        if (slot_active[s] && slot_excess[s]) any_excess = 1;
+    if (any_excess && !*suppressing) *suppress_since_ms = now_ms();
+    if (!any_excess) *suppress_since_ms = 0;
+    *suppressing = any_excess;
+    return any_excess;
 }
 
 static int is_per_slot_abs(unsigned short code) {
@@ -499,8 +574,15 @@ static int is_per_slot_abs(unsigned short code) {
  * does not look stuck — that release is forwarded, then the slot is
  * no longer suppressed. */
 static void forward_frame(int ui, struct input_event *buf, int *slots, int len,
+                          int slot_active[MAX_SLOTS], int slot_admitted[MAX_SLOTS],
                           int slot_suppressed[MAX_SLOTS], int slot_excess[MAX_SLOTS],
                           int verbose_log) {
+    /* BTN_TOUCH is synthesised from admitted fingers only, in
+     * this same frame (the frame SYN below closes it). The raw
+     * BTN_TOUCH is dropped in the loop: it stays 1 while an
+     * excess finger is physically down, long after the last
+     * admitted finger lifted. */
+    emit_btn_touch(ui, count_admitted(slot_active, slot_admitted, slot_suppressed));
     int syn_sent = 0;
     for (int i = 0; i < len; i++) {
         struct input_event *e = &buf[i];
@@ -510,6 +592,7 @@ static void forward_frame(int ui, struct input_event *buf, int *slots, int len,
             syn_sent = 1;
             continue;
         }
+        if (e->type == EV_KEY && e->code == BTN_TOUCH) continue; /* synthesised above */
         if (e->type == EV_ABS && s >= 0 && s < MAX_SLOTS &&
             (slot_suppressed[s] || slot_excess[s])) {
             /* A suppressed slot's release still goes through, so the
@@ -542,7 +625,8 @@ static void forward_frame(int ui, struct input_event *buf, int *slots, int len,
     }
 }
 
-static int check_stale_slots(int ui, int slot_active[MAX_SLOTS], int slot_suppressed[MAX_SLOTS],
+static int check_stale_slots(int ui, int slot_active[MAX_SLOTS], int slot_admitted[MAX_SLOTS],
+                               int slot_suppressed[MAX_SLOTS],
                                long long slot_start_ms[MAX_SLOTS],
                                int slot_start_x[MAX_SLOTS], int slot_start_y[MAX_SLOTS],
                                int slot_cur_x[MAX_SLOTS], int slot_cur_y[MAX_SLOTS],
@@ -552,7 +636,11 @@ static int check_stale_slots(int ui, int slot_active[MAX_SLOTS], int slot_suppre
     long long t = now_ms();
     int hidden = 0;
     for (int s = 0; s < MAX_SLOTS; s++) {
-        if (!slot_active[s] || slot_suppressed[s]) continue;
+        /* Only admitted fingers can go stale. An excess finger is
+         * already quarantined; stale-hiding it too would count as
+         * a stuck touch and trigger the pause-restart, handing
+         * the panel back to Android in the middle of a burst. */
+        if (!slot_active[s] || !slot_admitted[s] || slot_suppressed[s]) continue;
         if (slot_start_x[s] == INT_MIN) continue;
 
         /* A contact that started in the configured top region (notification
@@ -592,17 +680,11 @@ static int check_stale_slots(int ui, int slot_active[MAX_SLOTS], int slot_suppre
         emit(ui, &sel);
         emit(ui, &rel);
         slot_suppressed[s] = 1;
+        slot_admitted[s] = 0;
         hidden++;
 
-        if (count_visible(slot_active, slot_suppressed) == 0) {
-            struct input_event up, syn;
-            memset(&up, 0, sizeof(up));
-            memset(&syn, 0, sizeof(syn));
-            up.type = EV_KEY; up.code = BTN_TOUCH; up.value = 0;
-            syn.type = EV_SYN; syn.code = SYN_REPORT; syn.value = 0;
-            emit(ui, &up);
-            emit(ui, &syn);
-        } else {
+        emit_btn_touch(ui, count_admitted(slot_active, slot_admitted, slot_suppressed));
+        {
             struct input_event syn;
             memset(&syn, 0, sizeof(syn));
             syn.type = EV_SYN; syn.code = SYN_REPORT; syn.value = 0;
@@ -612,8 +694,8 @@ static int check_stale_slots(int ui, int slot_active[MAX_SLOTS], int slot_suppre
     return hidden;
 }
 
-static void force_clear_if_stuck(int slot_active[MAX_SLOTS], int slot_suppressed[MAX_SLOTS],
-                                  int slot_excess[MAX_SLOTS],
+static void force_clear_if_stuck(int ui, int slot_active[MAX_SLOTS], int slot_admitted[MAX_SLOTS],
+                                  int slot_suppressed[MAX_SLOTS], int slot_excess[MAX_SLOTS],
                                   int *suppressing, long long suppress_since_ms,
                                   long long max_block_ms) {
     if (!*suppressing) return;
@@ -623,9 +705,22 @@ static void force_clear_if_stuck(int slot_active[MAX_SLOTS], int slot_suppressed
     snprintf(buf, sizeof(buf), "blocked for over %lldms, forcing clear as a failsafe\n", max_block_ms);
     log_ring_write(buf);
 
+    /* Excess contacts have been quarantined for the full
+     * failsafe window (measured from when the burst began,
+     * not from the latest excess finger). Convert them to
+     * stale-hidden: they stay dropped until they themselves
+     * lift, but they no longer count as an active burst.
+     * Admitted fingers are NEVER touched here -- a real finger
+     * the user is holding must not be cut off because a ghost
+     * is stuck down beside it. Excess contacts were already
+     * released on the virtual device when quarantined, so no
+     * release or BTN change is emitted. */
+    (void)ui; (void)slot_admitted;
     for (int s = 0; s < MAX_SLOTS; s++) {
-        if (slot_active[s] && !slot_suppressed[s]) slot_suppressed[s] = 1;
-        slot_excess[s] = 0;
+        if (slot_active[s] && slot_excess[s]) {
+            slot_suppressed[s] = 1;
+            slot_excess[s] = 0;
+        }
     }
     *suppressing = 0;
 }
@@ -633,7 +728,7 @@ static void force_clear_if_stuck(int slot_active[MAX_SLOTS], int slot_suppressed
 #ifndef TG_UNIT_TEST
 int main(int argc, char *argv[]) {
     if (argc < 2) {
-        fprintf(stderr, "usage: %s /dev/input/eventN  [features: stuck-touch-pause universal-pinch-fix excess-immediate]\n", argv[0]);
+        fprintf(stderr, "usage: %s /dev/input/eventN  [features: stuck-touch-pause universal-pinch-fix excess-immediate excess-quarantine]\n", argv[0]);
         return 1;
     }
 
@@ -727,12 +822,19 @@ int main(int argc, char *argv[]) {
     write_status_file(argv[1], max_fingers);
 
     int slot_active[MAX_SLOTS], slot_suppressed[MAX_SLOTS], slot_excess[MAX_SLOTS], slot_in_top_zone[MAX_SLOTS];
+    int slot_admitted[MAX_SLOTS];
+    int slot_tracking_id[MAX_SLOTS];
+    long long slot_seq[MAX_SLOTS];
+    long long next_slot_seq = 1;
     long long slot_start_ms[MAX_SLOTS];
     int slot_start_x[MAX_SLOTS], slot_start_y[MAX_SLOTS];
     int slot_cur_x[MAX_SLOTS], slot_cur_y[MAX_SLOTS];
     memset(slot_active, 0, sizeof(slot_active));
     memset(slot_suppressed, 0, sizeof(slot_suppressed));
     memset(slot_excess, 0, sizeof(slot_excess));
+    memset(slot_admitted, 0, sizeof(slot_admitted));
+    memset(slot_seq, 0, sizeof(slot_seq));
+    for (int s = 0; s < MAX_SLOTS; s++) slot_tracking_id[s] = -1;
     memset(slot_in_top_zone, 0, sizeof(slot_in_top_zone));
     for (int s = 0; s < MAX_SLOTS; s++) {
         slot_start_ms[s] = 0;
@@ -796,10 +898,10 @@ int main(int argc, char *argv[]) {
         /* Lazy stale check: every 100 events or every 5 seconds */
         long long now = now_ms();
         if (between_frames && (event_count >= 100 || (now - last_stale_check >= 5000))) {
-            int newly_hidden = check_stale_slots(ui_fd, slot_active, slot_suppressed, slot_start_ms,
+            int newly_hidden = check_stale_slots(ui_fd, slot_active, slot_admitted, slot_suppressed, slot_start_ms,
                                slot_start_x, slot_start_y, slot_cur_x, slot_cur_y,
                                slot_in_top_zone, stale_ms, stale_px, top_zone_stale_ms, verbose_log);
-            force_clear_if_stuck(slot_active, slot_suppressed, slot_excess,
+            force_clear_if_stuck(ui_fd, slot_active, slot_admitted, slot_suppressed, slot_excess,
                                  &suppressing, suppress_since_ms, max_block_ms);
 
             /* A touch was stuck for its configured time: stop the filter for a
@@ -954,13 +1056,21 @@ int main(int argc, char *argv[]) {
                 }
                 slot_active[cur_slot] = 0;
                 slot_suppressed[cur_slot] = 0;
-                /* v3.14.2: also clear the excess flag, so a new
-                 * finger reusing this slot number is not born
-                 * suppressed. The SYN handler clears it too once
-                 * the count is back under the limit, but the
-                 * release is the authoritative moment. */
+                /* Clear admission and quarantine for THIS slot
+                 * only, so a new finger reusing this slot number
+                 * is born neither admitted nor quarantined.
+                 * Other still-down excess fingers keep their
+                 * quarantine -- clearing them here (or when the
+                 * raw count fell to the limit) is what let a
+                 * ghost take over after the real finger lifted. */
                 slot_excess[cur_slot] = 0;
-            } else if (!slot_active[cur_slot]) {
+                slot_admitted[cur_slot] = 0;
+                slot_tracking_id[cur_slot] = -1;
+            } else if (!slot_active[cur_slot] || slot_tracking_id[cur_slot] != ev.value) {
+                /* A new contact: either the slot was free, or the
+                 * driver reused it with a fresh tracking id
+                 * without a release in between. Either way it
+                 * goes through admission control from scratch. */
                 if (verbose_log) {
                     char vb[64];
                     snprintf(vb, sizeof(vb), "[v] real touch-down: slot %d\n", cur_slot);
@@ -968,6 +1078,10 @@ int main(int argc, char *argv[]) {
                 }
                 slot_active[cur_slot] = 1;
                 slot_suppressed[cur_slot] = 0;
+                slot_admitted[cur_slot] = 0;
+                slot_excess[cur_slot] = 0;
+                slot_tracking_id[cur_slot] = ev.value;
+                slot_seq[cur_slot] = next_slot_seq++;
                 slot_start_ms[cur_slot] = now_ms();
                 slot_start_x[cur_slot] = INT_MIN;
                 slot_start_y[cur_slot] = INT_MIN;
@@ -995,15 +1109,17 @@ int main(int argc, char *argv[]) {
              * frame's own SYN_REPORT, so a gesture is never split. */
             int was_suppressing = suppressing;
             suppress_excess(ui_fd, slot_active, slot_suppressed, slot_excess,
-                            slot_start_ms, max_fingers, &suppressing, &suppress_since_ms);
+                            slot_admitted, slot_seq,
+                            max_fingers, &suppressing, &suppress_since_ms);
             if (was_suppressing && !suppressing) {
-                /* Resume immediately — no waiting for a full lift.
-                 * The old code stayed blocked until every finger
-                 * was up, which is why a pinch that briefly went
-                 * over the limit never recovered cleanly. */
+                /* The burst is fully over: every excess finger
+                 * has lifted. Admitted fingers were never
+                 * interrupted, and new real fingers were admitted
+                 * throughout. */
                 log_ring_write("excess fingers gone, resuming pass-through\n");
             }
             forward_frame(ui_fd, frame_buf, frame_slot, frame_len,
+                          slot_active, slot_admitted,
                           slot_suppressed, slot_excess, verbose_log);
 
             frame_len = 0;

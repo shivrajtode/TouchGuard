@@ -1,6 +1,8 @@
 #!/system/bin/sh
 # Runs late at boot. Only starts anything if the "enabled" flag file exists
-# in the module folder -- customize.sh deliberately does not create it.
+# in the module folder. A fresh install has no flag (off until the user
+# turns it on in the WebUI); customize.sh preserves the flag across an
+# update, so an update never changes the on/off state.
 MODDIR="$(cd "$(dirname "$0")" && pwd)"
 
 [ -f "$MODDIR/enabled" ] || exit 0

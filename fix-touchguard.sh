@@ -46,7 +46,7 @@ BIN_OK=0
 if [ -x "$MODDIR/touchguard" ]; then
   OUT="$("$MODDIR/touchguard" 2>&1)"
   case "$OUT" in
-    *usage:*excess-immediate*) BIN_OK=1; step_ok "Filter binary" "touchguard runs and has the v3.14.2 features" ;;
+    *usage:*excess-quarantine*) BIN_OK=1; step_ok "Filter binary" "touchguard runs and has the v3.14.3 features" ;;
     *usage:*) step_info "Filter binary" "Binary runs but is the old pre-pause build — trying to rebuild from source" ;;
     *) step_info "Filter binary" "Binary did not print a usage line — trying to rebuild from source" ;;
   esac

@@ -1,6 +1,6 @@
 <p align="center"><img src="logo.svg" width="128" alt="TouchGuard"></p>
 
-# TouchGuard v3.14.2
+# TouchGuard v3.14.3
 
 **Stops phantom touches on your screen — without you feeling a thing.**
 
@@ -17,12 +17,24 @@ permission watching what you do. It works at the lowest level Android
 has for touch input, filtering right there before anything else even
 gets a chance to see the fake touches.
 
-## What's new in v3.14.2
+## What's new in v3.14.3
 
+- **Ghost fingers stay blocked after your finger lifts.** At a
+  limit of 1, extra fingers were blocked while your finger stayed
+  down, but when you removed it, still-down ghost fingers came
+  alive and touches kept coming and going. Now admission is
+  decided at touch-down: excess fingers are quarantined until
+  they themselves lift, while your next real finger is
+  admitted and works even with ghosts still down. Your
+  admitted fingers — including a pinch — are never interrupted.
 - **Excess fingers blocked on touch-down.** At a limit of 1, a 2nd
   finger used to reach apps until it started moving. Now the newest
-  excess finger is blocked on the very first frame, and stays
-  blocked until a finger lifts — at every limit.
+  excess finger is blocked on the very first frame — at every limit.
+- **Updates keep your state.** If the filter was on, it stays
+  on after updating and rebooting, with your finger limit and
+  every setting preserved.
+- **No Termux needed.** The zip includes a ready arm64 binary;
+  just flash and reboot.
 - **Pinch zoom fixed, for everyone.** At a limit of 2, pinch used to
   wander on all devices. The daemon was sending the wrong slot before
   forwarding a frame, splitting pinches, and dropping moves. Now it
@@ -58,7 +70,7 @@ gets a chance to see the fake touches.
 
 ## Install
 
-1. Download `TouchGuard-v3.14.2.zip` from
+1. Download `TouchGuard-v3.14.3.zip` from
    [Releases](../../releases)
 2. Flash it from your root manager's Modules tab, same as any other
    module

@@ -5,6 +5,55 @@ turned out to be wrong, and why. Kept complete on purpose: if you're
 trying to understand *why* something is built the way it is, the reason
 is usually a bug further down this file.
 
+## v3.14.3: excess fingers quarantined until they themselves lift
+
+Bug: at limit 1, extra fingers were blocked while the real
+finger stayed down, but when the real finger lifted first,
+touches started coming and going with no finger on the screen.
+
+Root cause: excess suppression was re-decided every frame and
+cleared for all slots once the raw visible count fell back to
+the limit. A still-down excess/ghost finger was therefore
+promoted to an allowed finger; its touch-down had been dropped
+and raw BTN_TOUCH was still 1 (the excess finger was physically
+down), so its next move reached Android as a new touch. A new
+finger arriving while excess fingers were still down was
+admitted the same way once a place freed up.
+
+Fix: admission control decided once per contact at touch-down.
+The first max_fingers contacts are admitted for their whole
+contact; every later contact is quarantined as excess for its
+whole contact and never promoted. A new contact is admitted
+as soon as an admitted place is free, even while quarantined
+ghosts are still down, so the user's real touch is never
+blocked waiting for ghosts to lift. Admitted fingers keep
+passing during a burst, so
+pinch at limit 2 is not interrupted. BTN_TOUCH on the virtual
+device is synthesised from admitted fingers only and the raw
+BTN_TOUCH is never forwarded. Stale-hide now only applies to
+admitted fingers (an excess finger could previously trigger
+the stuck-touch pause in the top zone), and the block failsafe
+is measured from when the burst began and never cuts off
+an admitted real finger.
+
+Also fixed: updating turned the filter fully off and reset
+settings, because the enabled flag and config files live in
+the module folder and an update replaces that folder.
+customize.sh now preserves the enabled flag, manager disable
+flag and every setting from the previous install (a fresh
+install still starts off, and an update of an off filter
+stays off), with the previous touchscreen detection kept if
+re-detection finds nothing.
+
+Tested in a VM: clean compile, synthetic harness 30/30 —
+limit 1 real finger held with ghosts blocked, real finger
+lifts first with ghosts still down and moving (no touch, BTN
+up), new real finger admitted while ghosts still down and ghosts
+never promoted, limit 2 pinch surviving a
+3rd ghost, 6-finger burst, normal tap/swipe, slot reuse.
+Ready arm64 binary cross-compiled static, verified under qemu.
+Awaiting real-device test before release.
+
 ## v3.14.2: excess fingers blocked on touch-down, not only while moving
 
 Reported 2026-12-08 with a screen recording of the WebUI test

@@ -2,6 +2,52 @@
 # TouchGuard installer. Silent on a normal successful install -- only
 # prints anything if something actually needs your attention.
 
+# Preserve the previous install's state across an update.
+#
+# The on/off state (the "enabled" flag service.sh checks at boot)
+# and every setting live inside the module folder. An update is
+# extracted into a fresh folder (modules_update/touchguard) and
+# the old folder is replaced at reboot, so without this copy an
+# update silently turned the filter fully off and reset every
+# setting to defaults -- the user had to open the WebUI and turn
+# it on again after every update. Copy the state files from the
+# old module folder into the new one before anything writes
+# defaults. A fresh install has no old folder, so it still
+# starts off until the user turns it on in the WebUI, and an
+# update of a filter that was off stays off (no "enabled" file
+# to copy). The manager-level "disable" flag is preserved the
+# same way; "remove" deliberately is not.
+OLD_MODPATH=""
+case "$MODPATH" in
+  */modules_update/*)
+    OLD_MODPATH="$(dirname "$(dirname "$MODPATH")")/modules/$(basename "$MODPATH")"
+    ;;
+esac
+if [ -z "$OLD_MODPATH" ] || [ ! -d "$OLD_MODPATH" ]; then
+  if [ -d "/data/adb/modules/touchguard" ] && [ "/data/adb/modules/touchguard" != "$MODPATH" ]; then
+    OLD_MODPATH="/data/adb/modules/touchguard"
+  fi
+fi
+PRESERVED_STATE=0
+if [ -n "$OLD_MODPATH" ] && [ -d "$OLD_MODPATH" ] && [ "$OLD_MODPATH" != "$MODPATH" ]; then
+  for f in enabled disable \
+           max_fingers.conf stale_ms.conf stale_px.conf \
+           max_block_ms.conf stale_pause_s.conf top_zone_pct.conf \
+           top_zone_stale_ms.conf wake_grace_ms.conf theme.conf \
+           verbose_log.conf update_dismissed.conf; do
+    if [ -f "$OLD_MODPATH/$f" ]; then
+      cp -f "$OLD_MODPATH/$f" "$MODPATH/$f" 2>/dev/null && PRESERVED_STATE=1
+    fi
+  done
+  if [ "$PRESERVED_STATE" = "1" ]; then
+    if [ -f "$MODPATH/enabled" ]; then
+      ui_print "TouchGuard: update kept your settings — filter stays ON."
+    else
+      ui_print "TouchGuard: update kept your settings — filter stays OFF."
+    fi
+  fi
+fi
+
 # v3.14: universal detection lives in detect-touch.sh — /proc + sysfs
 # scoring, not a hard-coded name list and not getevent alone. It prints
 # best-first lines "score|/dev/input/eventN|Name|type". Keep the whole
@@ -25,7 +71,15 @@ if [ -z "$FOUND_NAME" ]; then
   FOUND_NAME="UNKNOWN"
 fi
 
-echo "TS_NAME=\"$FOUND_NAME\"" > "$MODPATH/touchguard.conf"
+if [ "$FOUND_NAME" = "UNKNOWN" ] && [ -n "$OLD_MODPATH" ] && [ -f "$OLD_MODPATH/touchguard.conf" ]; then
+  # Re-detection found nothing this time, but the previous install
+  # already knew its touchscreen -- keep that instead of UNKNOWN.
+  cp -f "$OLD_MODPATH/touchguard.conf" "$MODPATH/touchguard.conf"
+  [ -f "$OLD_MODPATH/touchguard.candidates" ] && cp -f "$OLD_MODPATH/touchguard.candidates" "$MODPATH/touchguard.candidates"
+  ui_print "TouchGuard: kept the touchscreen from your previous install."
+else
+  echo "TS_NAME=\"$FOUND_NAME\"" > "$MODPATH/touchguard.conf"
+fi
 
 # Precompiled binary first (when one is bundled in the zip) -- no compiler
 # needed at all for the common case. touchguard.c hardcodes nothing
@@ -38,7 +92,7 @@ echo "TS_NAME=\"$FOUND_NAME\"" > "$MODPATH/touchguard.conf"
 # either way this costs nothing and can't leave a broken binary in place.
 #
 # The usage line also lists the daemon's feature markers. A bundled binary that
-# runs fine but lacks "excess-immediate" is older than v3.14.2: it is set
+# runs fine but lacks "excess-quarantine" is older than v3.14.3: it is set
 # aside, a fresh build from source is preferred when a compiler is already
 # there, and the old binary is put back if not. So an upgrade can never
 # leave a device without a working filter — but the old binary has the
@@ -51,7 +105,7 @@ if [ -f "$MODPATH/prebuilt/touchguard-arm64" ] && [ "$(uname -m)" = "aarch64" ];
   chmod 755 "$MODPATH/touchguard"
   PB_OUT="$("$MODPATH/touchguard" 2>&1)"
   case "$PB_OUT" in
-    *usage:*excess-immediate*)
+    *usage:*excess-quarantine*)
       PREBUILT_OK=1 ;;
     *usage:*)
       PREBUILT_OLD=1
@@ -125,7 +179,7 @@ fi
 # Last resort: if there is still no working binary at all, use the old
 # v3.13 binary kept in the zip (prebuilt/touchguard-arm64-v313). It is
 # known to run on Android — no Termux, no compiler needed. It works,
-# just without the v3.14/3.14.2 fixes, so the user is never left with
+# just without the newest fixes, so the user is never left with
 # no filter at all.
 if [ ! -x "$MODPATH/touchguard" ] && [ -f "$MODPATH/prebuilt/touchguard-arm64-v313" ]; then
   cp -f "$MODPATH/prebuilt/touchguard-arm64-v313" "$MODPATH/touchguard"

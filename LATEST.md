@@ -1,24 +1,35 @@
-## v3.14.2: excess fingers blocked on touch-down, not only while moving
+## v3.14.3: ghost fingers stay blocked after your finger lifts
 
-At a limit of 1, a 2nd finger touched down and stayed — it reached
-apps until it started moving, then flickered in and out. Same at
-every limit: 3rd and 4th fingers at a limit of 2 did the same.
+At a limit of 1, TouchGuard blocked every extra finger perfectly
+while your real finger stayed on the screen — but the moment you
+removed your finger, touches started coming and going on their
+own, tapping around the screen with nobody touching it.
 
-It was in the daemon, not in one driver: v3.14 waited 2 frames
-before suppressing an excess finger, so a still finger sent no
-further frame to trigger it, and it counted visible fingers
-excluding already-suppressed slots, so suppression cleared
-itself the next frame and re-applied. v3.14.2 suppresses the
-newest excess finger on the very first over-limit frame, keeps
-it suppressed until a finger actually lifts, and suppresses a
-new excess finger even while another is already suppressed.
-The oldest fingers — the ones already down — always keep passing.
+The daemon decided which fingers were excess from scratch every
+frame, and cleared the block as soon as the count fell back to
+the limit. So when the real finger lifted first, a ghost finger
+that was still down was promoted to "the 1 allowed finger": its
+touch-down had been dropped, but its next move reached apps as a
+brand-new touch. New fingers arriving during the burst were
+admitted the same way.
 
-Plus everything in v3.14.1: universal pinch fix, universal
-touchscreen detection, a status that works on every ROM, and
-the Fix TouchGuard tab.
+v3.14.3 decides once, at touch-down. The first fingers up to
+your limit are admitted and keep passing — a pinch is never
+interrupted. Every later finger is quarantined for its whole
+contact and is never promoted. Your real touch is never
+blocked by ghosts: as soon as your finger lifts, your next
+real finger is admitted and works while the quarantined
+ghosts stay blocked until they lift. The
+virtual touchscreen's touch button is now driven by admitted
+fingers only, so a still-down ghost cannot hold it on either.
 
-Tested in a VM only (compile, synthetic excess-finger harness:
-1-finger, 2nd down still, 2nd moving, 3rd/4th at limit 2,
-slot reuse — all passed). NOT yet run on a real device — please
-test the test field at limit 1 and 2 and report back.
+Updating also keeps your on/off state and every setting:
+if the filter was on, it stays on after the update and
+reboot — no need to open the WebUI and turn it on again.
+
+The zip includes a ready arm64 binary — no Termux or compiler
+needed. Just flash and reboot.
+
+Plus everything in v3.14.2: excess fingers blocked on touch-down,
+universal pinch fix, universal touchscreen detection, a status
+that works on every ROM, and the Fix TouchGuard tab.
