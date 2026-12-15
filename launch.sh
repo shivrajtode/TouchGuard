@@ -37,9 +37,37 @@ echo -1000 > /proc/$$/oom_score_adj 2>/dev/null
 : > "$LOG"
 rm -f "$PAUSED_FLAG"
 
-if [ ! -x "$BIN" ]; then
-  echo "$(date): binary missing/not executable, run build.sh first" >> "$LOG"
-  exit 0
+binary_works() {
+  [ -x "$1" ] || return 1
+  # No arguments prints usage on stderr and exits nonzero. Only v3.13
+  # is expected to lack the current feature marker.
+  case "$("$1" 2>&1)" in
+    *usage:*excess-quarantine*) return 0 ;;
+    *usage:*) [ "$2" = touchguard-arm64-v313 ] ;;
+    *) return 1 ;;
+  esac
+}
+
+restore_binary() {
+  echo "$(date): touchguard missing, not executable or missing excess-quarantine usage; checking bundled binaries" >> "$LOG"
+  for candidate in touchguard-arm64 touchguard-arm64-v313; do
+    # Check the copy before replacing a possibly running executable.
+    if cp -f "$MODDIR/prebuilt/$candidate" "$BIN.new.$$" 2>> "$LOG" &&
+       chmod 755 "$BIN.new.$$" 2>> "$LOG" && binary_works "$BIN.new.$$" "$candidate" &&
+       mv -f "$BIN.new.$$" "$BIN" 2>> "$LOG"; then
+      echo "$(date): restored touchguard from prebuilt/$candidate (usage verified)" >> "$LOG"
+      return 0
+    fi
+    echo "$(date): prebuilt/$candidate unavailable, copy failed or usage check failed" >> "$LOG"
+    rm -f "$BIN.new.$$"
+  done
+  return 1
+}
+
+if ! binary_works "$BIN" installed && ! restore_binary; then
+  echo "$(date): cannot start touchguard: no working bundled binary found" >> "$LOG"
+  rm -f "$SUP_PID_FILE"
+  exit 1
 fi
 
 # Resolve the touchscreen by name, or by re-running detection.

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="glass" data-theme-choice="glass">
+<html lang="en" data-theme="expressive" data-theme-choice="expressive">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -8,7 +8,8 @@
 /* Paint the saved theme on the very first frame (theme.conf is read afterwards and wins). */
 (function () {
   try {
-    var c = localStorage.getItem('tg-theme') || 'glass';
+    var c = localStorage.getItem('tg-theme') || 'expressive';
+    if (!/^(expressive|glass|dark|light|system)$/.test(c)) c = 'expressive';
     var t = c === 'system' ? (window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : c;
     var d = document.documentElement;
     d.setAttribute('data-theme', t); d.setAttribute('data-theme-choice', c);
@@ -69,38 +70,61 @@
   --nav-bg: rgba(20,20,24,0.72);
 }
 
-/* ---- Material Expressive: bold tonal color, big varied shapes, spring motion ---- */
+/* ---- Material Expressive: violet primary, rose tertiary, tonal elevation ---- */
 [data-theme="expressive"] {
-  --bg: #15121c;
-  --bg-image: radial-gradient(circle at 80% -10%, rgba(124,77,255,0.25), transparent 55%);
-  --surface: #241f30;
-  --surface-flat: #241f30;
-  --surface-border: rgba(255,255,255,0.07);
-  --hairline: rgba(255,255,255,0.09);
-  --on-surface: #ece6f5;
-  --on-surface-dim: #b6adc7;
-  --on-surface-faint: #9a90a8;
-  --primary: #b389ff;
-  --primary-2: #d0bcff;
-  --on-primary: #2b1156;
-  --success: #8de5a1;  --on-success: #0b3a1a;
-  --error: #ffb4ab;    --on-error: #4a0b05;
-  --warn: #ffd875;
-  --soft-primary: rgba(179,137,255,0.22);
-  --soft-success: rgba(141,229,161,0.20);
-  --soft-error: rgba(255,180,171,0.20);
-  --soft-warn: rgba(255,216,117,0.18);
-  --seg-bg: #1c1824;
-  --field-bg: #1b1726;
-  --field-dot: rgba(236,230,245,0.19);
-  --field-mark: rgba(179,137,255,0.26);
-  --radius-sm: 18px; --radius-md: 26px; --radius-lg: 34px; --radius-pill: 999px; --radius-seg: 999px;
-  --thumb-radius: 42% 58% 55% 45% / 55% 45% 55% 45%;
-  --shadow: 0 1px 2px rgba(0,0,0,0.3);
-  --shadow-soft: 0 1px 2px rgba(0,0,0,0.25);
-  --blur: none;
-  --ease: cubic-bezier(0.2,0.9,0.3,1.3);
-  --nav-bg: #1c1824;
+  color-scheme: light;
+  --primary: #6038be; --on-primary: #fff;
+  --primary-container: #e9ddff; --on-primary-container: #351076;
+  --secondary-container: #e5def9; --on-secondary-container: #39334d;
+  --tertiary-container: #ffd9e5; --on-tertiary-container: #682642;
+  --surface: #fdf8ff;
+  --surface-container-lowest: #fff; --surface-container-low: #f7f2fc;
+  --surface-container: #f1ecf7; --surface-container-high: #ebe6f1; --surface-container-highest: #e5e0eb;
+  --on-surface: #1d1a23; --on-surface-variant: #494454;
+  --inverse-surface: #322f39; --inverse-on-surface: #f6effa;
+  --outline: #797383; --outline-variant: #ccc5d7;
+  --error: #ba1a1a; --on-error: #fff;
+  --error-container: #ffdad6; --on-error-container: #73000a;
+  --success: #116a49; --on-success: #fff; --soft-success: #adf4d1;
+  --warn: #694300; --soft-warn: #ffdf9b;
+  --field-dot: rgba(67,35,133,0.22); --field-mark: rgba(96,56,190,0.24);
+  --shadow: 0 1px 2px rgba(39,18,72,0.09), 0 4px 12px rgba(39,18,72,0.05);
+  --shadow-soft: 0 1px 3px rgba(39,18,72,0.13);
+
+  /* Map the shared components and canvas to Material roles. */
+  --bg: var(--surface); --bg-image: none; --blur: none;
+  --surface-flat: var(--surface-container); --surface-border: transparent; --hairline: var(--outline-variant);
+  --on-surface-dim: var(--on-surface-variant); --on-surface-faint: var(--on-surface-variant);
+  --primary-2: var(--on-primary-container); --soft-primary: var(--primary-container); --soft-error: var(--error-container);
+  --seg-bg: var(--surface-container-high); --field-bg: var(--surface-container-lowest);
+  --nav-bg: var(--surface-container); --nav-h: 76px;
+  --radius-sm: 12px; --radius-md: 20px; --radius-lg: 28px; --radius-pill: 999px; --radius-seg: var(--radius-pill);
+  --headline: 650 28px/36px var(--font); --title-lg: 600 22px/28px var(--font);
+  --title: 600 16px/24px var(--font); --body: 400 14px/20px var(--font);
+  --label: 600 14px/20px var(--font); --label-sm: 600 12px/16px var(--font);
+  --ease: cubic-bezier(0.2,0,0,1);
+}
+@media (prefers-color-scheme: dark) {
+  [data-theme="expressive"] {
+    color-scheme: dark;
+    --primary: #d0bcff; --on-primary: #320073;
+    --primary-container: #4a2694; --on-primary-container: #ede1ff;
+    --secondary-container: #49425e; --on-secondary-container: #e9dfff;
+    --tertiary-container: #69324c; --on-tertiary-container: #ffd9e5;
+    --surface: #15121b;
+    --surface-container-lowest: #100e15; --surface-container-low: #1d1a23;
+    --surface-container: #221f29; --surface-container-high: #2d2a34; --surface-container-highest: #38343f;
+    --on-surface: #e9e2ef; --on-surface-variant: #ccc5d7;
+    --inverse-surface: #e9e2ef; --inverse-on-surface: #322f39;
+    --outline: #968fa1; --outline-variant: #494454;
+    --error: #ffb4ab; --on-error: #690005;
+    --error-container: #93000a; --on-error-container: #ffdad6;
+    --success: #91d9b6; --on-success: #003825; --soft-success: #005238;
+    --warn: #ffdf9b; --soft-warn: #573900;
+    --field-dot: rgba(219,202,255,0.20); --field-mark: rgba(208,188,255,0.26);
+    --shadow: 0 1px 3px rgba(0,0,0,0.22), 0 5px 14px rgba(0,0,0,0.14);
+    --shadow-soft: 0 1px 3px rgba(0,0,0,0.24);
+  }
 }
 
 /* ---- Dark: plain, calm, neutral -- deliberately NOT expressive ---- */
@@ -167,7 +191,6 @@
 
 /* Lighter effects: no blur, no shadows. For older/slower GPUs. */
 [data-fx="lite"] { --blur: none; --shadow: none; --shadow-soft: none; }
-[data-fx="lite"] .page { animation: none; }
 
 /* ===================================================================
    BASE
@@ -205,8 +228,7 @@ button { font-family: inherit; color: inherit; touch-action: manipulation; }
 .ver-chip:empty { display: none; }
 
 .content { padding: 10px 16px 28px; }
-.page { animation: page-in 220ms var(--ease); }
-@keyframes page-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+.page { background-color: var(--bg); background-image: var(--bg-image); background-attachment: fixed; }
 
 .surface {
   position: relative; background: var(--surface); border: 1px solid var(--surface-border);
@@ -328,6 +350,7 @@ button { font-family: inherit; color: inherit; touch-action: manipulation; }
   position: absolute; top: 12px; right: 12px; max-width: 62%; padding: 5px 11px; border-radius: var(--radius-pill);
   background: var(--soft-warn); color: var(--on-surface); font-size: 12px; font-weight: 600; pointer-events: none;
 }
+.field.has-touch .field-note { top: auto; bottom: 12px; max-width: calc(100% - 24px); }
 .legend { display: flex; flex-wrap: wrap; margin-top: 10px; font-size: 12.5px; color: var(--on-surface-dim); }
 .legend span { display: flex; align-items: center; margin: 0 18px 4px 0; }
 .legend svg { width: 20px; height: 20px; margin-right: 7px; flex-shrink: 0; }
@@ -461,6 +484,25 @@ input[type="range"]::-webkit-slider-thumb {
 .about-card h3 { font-size: 15px; margin-bottom: 6px; }
 .about-card p { font-size: 14px; line-height: 1.6; color: var(--on-surface-dim); margin-bottom: 16px; }
 .about-card p:last-child { margin-bottom: 0; }
+
+/* Find & Fix progress */
+#fix-progress { display: flex; align-items: center; gap: 12px; margin-top: 16px; font-variant-numeric: tabular-nums; }
+#fix-bar { flex: 1; min-width: 0; height: 8px; border: 0; border-radius: var(--radius-pill); overflow: hidden; appearance: none; -webkit-appearance: none; }
+#fix-bar::-webkit-progress-bar { background: var(--soft-primary); }
+#fix-bar::-webkit-progress-value { background: var(--primary); border-radius: var(--radius-pill); transition: width 250ms var(--ease); }
+#fix-result, #fix-steps { margin-top: 12px; overflow-wrap: anywhere; }
+#fix-steps { list-style: none; padding: 0; font-size: 14px; }
+#fix-steps li { display: flex; gap: 10px; padding: 9px 0; border-top: 1px solid var(--hairline); }
+#fix-steps b { flex: 0 0 16px; text-align: center; color: var(--success); }
+#fix-steps .fail b { color: var(--error); }
+#fix-steps .info b { color: var(--on-surface-dim); }
+#btn-fix-run:disabled::before, #fix-steps .run b {
+  content: ''; width: 16px; height: 16px; border: 2px solid currentColor; border-right-color: transparent;
+  border-radius: 50%; animation: fix-spin .8s linear infinite;
+}
+#btn-fix-run:disabled::before { margin-right: 8px; }
+#fix-steps .run b { color: var(--primary); }
+@keyframes fix-spin { to { transform: rotate(360deg); } }
 .about-head { display: flex; align-items: center; margin-bottom: 16px; }
 .about-head svg { width: 56px; height: 56px; margin-right: 14px; flex-shrink: 0; }
 .about-head h2 { font-size: 20px; font-weight: 700; letter-spacing: -0.2px; }
@@ -473,21 +515,23 @@ input[type="range"]::-webkit-slider-thumb {
 /* ===================================================================
    NAV + TOAST
 =================================================================== */
-/* Short navigation bar, Material 3 Expressive: a pill indicator that springs open behind the icon,
-   an outlined glyph when idle and a filled one when selected, a bolder label for the current tab. */
+/* Keep the bar outside the scroller and the icon above the selection indicator. */
 .bottom-nav {
-  flex: 0 0 auto; z-index: 5; display: flex;
+  position: relative; flex: 0 0 auto; z-index: 5; display: flex;
   height: calc(var(--nav-h) + env(safe-area-inset-bottom, 0px)); padding-bottom: env(safe-area-inset-bottom, 0px);
   background: var(--nav-bg); box-shadow: 0 -1px 0 var(--hairline);
   -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur);
 }
+.nav-indicator { display: none; }
 .nav-item {
-  flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  flex: 1; min-width: 0; z-index: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  -webkit-appearance: none; appearance: none; outline: none; box-shadow: none; white-space: nowrap;
   background: none; border: 0; padding: 0; font-size: 12px; font-weight: 600; letter-spacing: 0.1px;
   color: var(--on-surface-dim); cursor: pointer; transition: color 200ms;
 }
-.nav-item .ico { position: relative; width: 64px; height: 32px; margin-bottom: 4px; display: flex; align-items: center; justify-content: center; }
-.nav-item .ico::before {
+.nav-item .ico { position: relative; width: 64px; max-width: 100%; height: 32px; margin-bottom: 4px; display: flex; align-items: center; justify-content: center; border-radius: var(--radius-pill); }
+.nav-item:focus-visible .ico { box-shadow: inset 0 0 0 2px var(--primary); }
+html:not([data-theme="expressive"]) .nav-item .ico::before {
   content: ""; position: absolute; left: 0; right: 0; top: 0; bottom: 0; border-radius: 16px;
   background: var(--soft-primary); opacity: 0; transform: scaleX(0.35);
   transition: transform 380ms var(--ease), opacity 140ms linear;
@@ -496,10 +540,10 @@ input[type="range"]::-webkit-slider-thumb {
 .nav-item .ic-f { display: none; }
 .nav-item[aria-current="page"] { color: var(--on-surface); font-weight: 700; }
 .nav-item[aria-current="page"] .ico { color: var(--primary); }
-.nav-item[aria-current="page"] .ico::before { opacity: 1; transform: scaleX(1); }
+html:not([data-theme="expressive"]) .nav-item[aria-current="page"] .ico::before { opacity: 1; transform: scaleX(1); }
 .nav-item[aria-current="page"] .ic-o { display: none; }
 .nav-item[aria-current="page"] .ic-f { display: block; animation: ic-pop 420ms var(--ease); }
-.nav-item:active .ico::before { opacity: 1; transform: scaleX(0.9); }
+html:not([data-theme="expressive"]) .nav-item:active .ico::before { opacity: 1; transform: scaleX(0.9); }
 @keyframes ic-pop { from { transform: scale(0.7); } to { transform: scale(1); } }
 .ic { display: inline-block; flex-shrink: 0; }
 
@@ -513,7 +557,199 @@ input[type="range"]::-webkit-slider-thumb {
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 .toast.err { background: var(--error); color: var(--on-error); }
 
+/* ===================================================================
+   MATERIAL EXPRESSIVE — scope component styles to the app, not previews.
+=================================================================== */
+.theme-preview[data-theme="expressive"] .tp-card { background: var(--surface-container-high); }
+html[data-theme="expressive"] body { font: var(--body); letter-spacing: 0.25px; overflow-wrap: anywhere; }
+html[data-theme="expressive"] :is(.topbar h1, .about-head h2) { font: var(--title-lg); letter-spacing: 0; }
+[data-theme="expressive"] :is(.hero-title, .stat dd) { font: var(--headline); letter-spacing: -0.3px; }
+[data-theme="expressive"] :is(.tool-title, .setting-name, .theme-name, .about-card h3, .ev-title, .banner h4, .limit-label, .section-head h3) {
+  font: var(--title); letter-spacing: 0.15px;
+}
+[data-theme="expressive"] :is(.hero-sub, .caption, .lead, .banner, .tool-sub, .setting-help, .theme-desc, .ev-detail, .about-card p, .feed-empty, .toast) {
+  font: var(--body); letter-spacing: 0.25px;
+}
+[data-theme="expressive"] :is(.btn, .chip, .link-btn, .group-title, .setting-val, .author-link) { font: var(--label); letter-spacing: 0.1px; }
+[data-theme="expressive"] :is(.ver-chip, .stat dt, .nav-item, .field-note) { font: var(--label-sm); letter-spacing: 0.4px; }
+[data-theme="expressive"] .section-title { font: var(--title-lg); letter-spacing: 0; margin-bottom: 12px; color: var(--on-surface); }
+[data-theme="expressive"] :is(.section-head h3, .limit-label) { color: var(--on-surface); }
+[data-theme="expressive"] :is(.group-title, .link-btn) { color: var(--primary); }
+[data-theme="expressive"] :is(.ver-chip, .setting-val) {
+  background: var(--secondary-container); color: var(--on-secondary-container); padding: 5px 12px; border-radius: var(--radius-pill);
+}
+[data-theme="expressive"] .setting.dirty .setting-val { background: var(--primary-container); color: var(--on-primary-container); }
+
+/* Tonal status card and finger selector. Keep the indicator's five equal travel steps. */
+[data-theme="expressive"] .home-grid { row-gap: 18px; }
+[data-theme="expressive"] .hero {
+  background: var(--primary-container); color: var(--on-primary-container); padding: 18px 16px 16px;
+  column-gap: 12px; border-radius: var(--radius-lg); box-shadow: var(--shadow-soft);
+}
+[data-theme="expressive"] .hero-sub { color: inherit; margin-top: 2px; }
+[data-theme="expressive"] .hero-mark {
+  width: 60px; height: 60px; background: var(--surface-container-lowest); border-radius: 50%;
+  transition: border-radius 350ms var(--ease), background-color 250ms var(--ease);
+}
+[data-theme="expressive"] .hero.is-on .hero-mark { border-radius: 22px; }
+[data-theme="expressive"] .hero.is-warn .hero-mark { border-radius: 50% 50% 16px 50%; }
+[data-theme="expressive"] .power { height: 52px; font: var(--title); letter-spacing: 0.15px; }
+[data-theme="expressive"] .power.start { background: var(--primary); color: var(--on-primary); }
+[data-theme="expressive"] .power.stop { background: var(--surface-container-lowest); color: var(--primary); box-shadow: none; }
+[data-theme="expressive"] .stat { padding: 0 6px; text-align: center; }
+[data-theme="expressive"] .stat.lead { margin: 0; }
+[data-theme="expressive"] .stat dd { white-space: normal; }
+[data-theme="expressive"] .stat dt { margin-top: 0; }
+[data-theme="expressive"] .a-stats .caption { text-align: center; font-size: 12px; margin-top: 6px; }
+[data-theme="expressive"] .seg { background: var(--secondary-container); }
+[data-theme="expressive"] .seg-thumb { transition: transform 360ms var(--ease), border-radius 220ms var(--ease); }
+[data-theme="expressive"] .seg:active .seg-thumb { border-radius: 16px; }
+[data-theme="expressive"] .seg button { color: var(--on-secondary-container); font: var(--title-lg); height: 48px; }
+[data-theme="expressive"] .seg button[aria-checked="true"] { color: var(--on-primary); }
+[data-theme="expressive"] .field { border-color: var(--outline-variant); }
+[data-theme="expressive"] .field-note { color: var(--warn); max-width: calc(100% - 24px); }
+
+/* Filled, tonal and outlined actions. Reserve ::before for the Fix spinner. */
+[data-theme="expressive"] .btn {
+  min-height: 44px; height: auto; padding: 6px 16px; background: var(--secondary-container); color: var(--on-secondary-container);
+}
+[data-theme="expressive"] .btn.primary { background: var(--primary); color: var(--on-primary); min-height: 48px; }
+[data-theme="expressive"] :is(#btn-clear, #btn-tune-reset, #btn-fix-logs):not(.armed) {
+  background: transparent; color: var(--primary); border-color: var(--outline);
+}
+[data-theme="expressive"] .btn.armed { background: var(--error-container); color: var(--on-error-container); }
+[data-theme="expressive"] .toolbar .btn { white-space: normal; padding-inline: 8px; }
+[data-theme="expressive"] .actions { grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); }
+[data-theme="expressive"] .actions .btn { min-height: 48px; padding-inline: 10px; }
+[data-theme="expressive"] .link-btn { border-radius: var(--radius-pill); min-height: 40px; padding: 0 12px; }
+[data-theme="expressive"] .chip { border-radius: var(--radius-sm); border-color: var(--outline); padding: 0 12px; }
+[data-theme="expressive"] .chip[aria-pressed="true"] { background: var(--secondary-container); color: var(--on-secondary-container); border-color: transparent; }
+[data-theme="expressive"] .chip[aria-pressed="true"]::before { content: '\2713'; margin-right: 6px; }
+[data-theme="expressive"] :is(.power, .btn, .link-btn, .chip, .seg button, .theme-option) {
+  position: relative; overflow: hidden;
+  transition: transform 240ms var(--ease), border-radius 240ms var(--ease), background-color 250ms var(--ease), color 200ms;
+}
+[data-theme="expressive"] :is(.power, .btn, .link-btn, .chip, .seg button, .theme-option)::after {
+  content: ''; position: absolute; inset: 0; pointer-events: none; border-radius: inherit;
+  background: currentColor; opacity: 0; transform: scale(0.5); transition: transform 320ms var(--ease), opacity 200ms;
+}
+@media (hover: hover) {
+  [data-theme="expressive"] :is(.power, .btn, .link-btn, .chip, .seg button, .theme-option):enabled:hover::after {
+    transform: scale(1); opacity: 0.08;
+  }
+}
+[data-theme="expressive"] :is(.power, .btn, .link-btn, .chip, .seg button, .theme-option):enabled:active::after {
+  transform: scale(1); opacity: 0.14;
+}
+[data-theme="expressive"] :is(.power, .btn, .chip):enabled:active { transform: scale(0.97); border-radius: var(--radius-sm); }
+[data-theme="expressive"] button:disabled { transform: none; }
+
+/* 52 × 32 switch with a growing thumb and a 16px check. */
+[data-theme="expressive"] .switch {
+  width: 52px; height: 32px; border: 2px solid var(--outline); box-shadow: none; background: var(--surface-container-highest);
+  transition: background-color 220ms var(--ease), border-color 220ms var(--ease);
+}
+[data-theme="expressive"] .raw-toggle .switch { transform: none; }
+[data-theme="expressive"] .switch::after {
+  top: 2px; left: 2px; width: 24px; height: 24px; transform: scale(0.667); background: var(--outline);
+}
+[data-theme="expressive"] .switch[aria-checked="true"] { background: var(--primary); border-color: var(--primary); }
+[data-theme="expressive"] .switch[aria-checked="true"]::after { transform: translateX(20px); background: var(--on-primary); }
+[data-theme="expressive"] .switch::before {
+  content: ''; position: absolute; z-index: 1; top: 6px; left: 6px; width: 16px; height: 16px; opacity: 0;
+  background: var(--primary); clip-path: polygon(5% 51%, 15% 41%, 39% 65%, 85% 19%, 95% 29%, 39% 85%);
+  transition: transform 240ms var(--ease), opacity 200ms;
+}
+[data-theme="expressive"] .switch[aria-checked="true"]::before { transform: translateX(20px); opacity: 1; }
+[data-theme="expressive"] .switch:active::after { transform: scale(1.15); }
+[data-theme="expressive"] .switch[aria-checked="true"]:active::after { transform: translateX(20px) scale(1.15); }
+
+/* Thick track, inset endpoint stops and a separated vertical handle. */
+[data-theme="expressive"] input[type="range"] { height: 48px; margin: 2px 0; cursor: pointer; }
+[data-theme="expressive"] input[type="range"]::-webkit-slider-runnable-track {
+  height: 16px; box-shadow: none;
+  background: radial-gradient(circle at 8px center, var(--on-primary) 2px, transparent 2.5px),
+    radial-gradient(circle at calc(100% - 8px) center, var(--primary) 2px, transparent 2.5px),
+    linear-gradient(to right, var(--primary) var(--pct, 0%), var(--secondary-container) var(--pct, 0%));
+}
+[data-theme="expressive"] input[type="range"]::-webkit-slider-thumb {
+  width: 16px; height: 44px; margin-top: -14px; border-radius: var(--radius-pill); box-shadow: none;
+  background: var(--primary); border: 4px solid var(--surface-container); transition: transform 220ms var(--ease);
+}
+[data-theme="expressive"] input[type="range"]:active::-webkit-slider-thumb { transform: scale(0.85, 1.08); }
+
+/* Cards, grouped list items and feedback. */
+[data-theme="expressive"] .surface { background: var(--surface-container); }
+[data-theme="expressive"] .theme-option { background: var(--surface-container-low); }
+[data-theme="expressive"] .theme-option[aria-checked="true"] {
+  background: var(--primary-container); color: var(--on-primary-container); box-shadow: none;
+}
+[data-theme="expressive"] .theme-option[aria-checked="true"] .theme-desc { color: inherit; }
+[data-theme="expressive"] #recent { padding: 4px 16px; border-radius: var(--radius-lg); background: var(--surface-container-low); }
+[data-theme="expressive"] .feed li { padding: 12px 0; align-items: center; }
+[data-theme="expressive"] .ev-ico { width: 40px; height: 40px; background: var(--surface-container-highest); }
+[data-theme="expressive"] .ev-ico svg { width: 22px; height: 22px; }
+[data-theme="expressive"] .ev-caught .ev-ico { background: var(--tertiary-container); color: var(--on-tertiary-container); }
+[data-theme="expressive"] :is(.ev-err .ev-ico, .banner.err, #fix-steps .fail b) { background: var(--error-container); color: var(--on-error-container); }
+[data-theme="expressive"] :is(.ev-warn .ev-ico, .banner.warn) { background: var(--soft-warn); color: var(--warn); }
+[data-theme="expressive"] .banner { border: 0; padding: 16px; }
+[data-theme="expressive"] .banner.update { background: var(--primary-container); color: var(--on-primary-container); padding-right: 56px; }
+[data-theme="expressive"] .banner.update p { color: inherit; }
+[data-theme="expressive"] .banner .x { width: 40px; height: 40px; font-size: 22px; color: inherit; background: transparent; }
+[data-theme="expressive"] .toast {
+  width: calc(100% - 32px); max-width: 440px; text-align: left; padding: 14px 16px; border-radius: var(--radius-sm);
+  background: var(--inverse-surface); color: var(--inverse-on-surface); box-shadow: var(--shadow);
+}
+[data-theme="expressive"] .toast.err { background: var(--error); color: var(--on-error); }
+
+/* The native value covers the track's end stop as Fix reaches 100%. */
+[data-theme="expressive"] #fix-bar { height: 12px; }
+[data-theme="expressive"] #fix-bar::-webkit-progress-bar {
+  background: radial-gradient(circle at calc(100% - 6px) center, var(--primary) 2px, transparent 2.5px), var(--secondary-container);
+}
+[data-theme="expressive"] #fix-percent { font: var(--label); color: var(--primary); text-align: right; min-width: 4ch; }
+[data-theme="expressive"] #btn-fix-run:disabled { opacity: 1; background: var(--primary-container); color: var(--on-primary-container); }
+[data-theme="expressive"] #fix-result { font: var(--title); letter-spacing: 0.15px; }
+[data-theme="expressive"] #fix-steps li {
+  border: 0; background: var(--surface-container-lowest); border-radius: 4px; padding: 12px; margin-top: 2px;
+}
+[data-theme="expressive"] #fix-steps li:first-child { border-top-left-radius: 18px; border-top-right-radius: 18px; }
+[data-theme="expressive"] #fix-steps li:last-child { border-bottom-left-radius: 18px; border-bottom-right-radius: 18px; }
+[data-theme="expressive"] #fix-steps b { flex-basis: 20px; height: 20px; line-height: 20px; border-radius: 50%; }
+[data-theme="expressive"] #fix-steps :is(.ok, .fixed) b { background: var(--soft-success); color: var(--success); }
+[data-theme="expressive"] #fix-steps .info b { background: var(--surface-container-highest); }
+[data-theme="expressive"] #fix-steps .run { background: var(--primary-container); color: var(--on-primary-container); }
+[data-theme="expressive"] #fix-steps .run b { color: inherit; }
+
+/* One shared pill follows the selected icon. Labels stay below it. */
+[data-theme="expressive"] .bottom-nav { background: var(--surface-container); box-shadow: var(--shadow); }
+[data-theme="expressive"] .nav-indicator {
+  display: block; position: absolute; left: 0; height: 32px; pointer-events: none;
+  border-radius: 999px; background: var(--secondary-container);
+}
+[data-theme="expressive"] .nav-indicator.sliding { transition: transform 360ms var(--ease); }
+[data-theme="expressive"] .nav-item { letter-spacing: 0.1px; }
+[data-theme="expressive"] .nav-item .ico { width: 56px; max-width: calc(100% - 8px); }
+[data-theme="expressive"] .nav-item[aria-current="page"] { font-weight: 700; }
+[data-theme="expressive"] .nav-item[aria-current="page"] .ico { color: var(--on-secondary-container); }
+[data-theme="expressive"] .nav-item:active .ico { color: var(--primary); }
+@media (hover: hover) {
+  [data-theme="expressive"] .nav-item:hover .ico { color: var(--primary); }
+}
+
+@media (max-width: 430px) {
+  [data-theme="expressive"] .actions { grid-template-columns: minmax(0, 1fr); row-gap: 8px; }
+  [data-theme="expressive"] .theme-preview { margin-right: 10px; }
+  [data-theme="expressive"] .hero-title { font-size: 24px; line-height: 32px; }
+  [data-theme="expressive"] .nav-item { font-size: 11px; }
+}
+[data-fx="lite"] .toast { box-shadow: none; }
+[data-fx="lite"] .nav-indicator.sliding, [data-fx="lite"] .nav-item,
+html[data-fx="lite"] .nav-item .ico::before { transition: none; }
+[data-fx="lite"] .nav-item .ic-f { animation: none; }
 @media (prefers-reduced-motion: reduce) {
+  #fix-bar::-webkit-progress-value { transition: none; }
+  input[type="range"]::-webkit-slider-thumb { transition: none !important; }
   *, *::before, *::after {
     animation-duration: 0.001ms !important; animation-iteration-count: 1 !important;
     transition-duration: 0.001ms !important; scroll-behavior: auto !important;
@@ -759,8 +995,12 @@ input[type="range"]::-webkit-slider-thumb {
       <div class="surface about-card">
         <p>If TouchGuard is not detecting touch, the status says off when it is on, or touches feel wrong, run this. It finds your touchscreen, checks the binary, settings, supervisor and virtual touchscreen, fixes what it can, and starts the filter again — no reboot needed in most cases.</p>
         <button class="btn primary" id="btn-fix-run" style="width:100%">Find &amp; Fix TouchGuard</button>
-        <div id="fix-result" style="margin-top:12px" hidden></div>
-        <div id="fix-steps" style="margin-top:12px"></div>
+        <div id="fix-progress" hidden>
+          <progress id="fix-bar" max="100" value="0" aria-label="Fix progress"></progress>
+          <span id="fix-percent" aria-hidden="true">0%</span>
+        </div>
+        <div id="fix-result" role="status" hidden></div>
+        <ul id="fix-steps" aria-label="Fix checklist"></ul>
         <div style="display:flex;gap:8px;margin-top:12px">
           <button class="btn" id="btn-fix-restart">Restart filter</button>
           <button class="btn" id="btn-fix-logs">Open logs</button>
@@ -798,6 +1038,7 @@ input[type="range"]::-webkit-slider-thumb {
   </div><!-- /scroller -->
 
   <nav class="bottom-nav" id="nav" aria-label="Sections">
+    <span class="nav-indicator" aria-hidden="true"></span>
     <button class="nav-item" data-page="home" aria-current="page">
       <span class="ico"><svg class="ic ic-o" aria-hidden="true"><use href="#n-home-o"/></svg><svg class="ic ic-f" aria-hidden="true"><use href="#n-home-f"/></svg></span>Home
     </button>
@@ -885,6 +1126,16 @@ function ordinal(n) {
   return n + (['th', 'st', 'nd', 'rd'][n % 10] || 'th');
 }
 function toNum(v) { const n = parseInt(v, 10); return isNaN(n) ? 0 : n; }
+function delay(ms) { return new Promise(function (resolve) { setTimeout(resolve, ms); }); }
+// Bound a pending shell call as well as the time between polls.
+async function beforeDeadline(promise, deadline, message) {
+  let timer;
+  const timeout = new Promise(function (_, reject) {
+    timer = setTimeout(function () { reject(new Error(message)); }, Math.max(0, deadline - Date.now()));
+  });
+  try { return await Promise.race([promise, timeout]); }
+  finally { clearTimeout(timer); }
+}
 
 let toastTimer = 0;
 function toast(text, kind) {
@@ -940,6 +1191,7 @@ function applyTheme(choice) {
     el.setAttribute('aria-checked', el.dataset.choice === choice ? 'true' : 'false');
   });
   try { localStorage.setItem('tg-theme', choice); } catch (e) {}
+  positionNavIndicator(false);
   fieldColors(); fieldDraw();
 }
 async function setTheme(choice) {
@@ -947,10 +1199,11 @@ async function setTheme(choice) {
   try { await runShell('echo ' + choice + ' > ' + MODDIR + '/theme.conf'); } catch (e) { /* not fatal */ }
 }
 async function loadTheme() {
+  let raw = '';
   try {
-    const raw = (await runShell('cat ' + MODDIR + '/theme.conf')).trim();
-    if (THEMES.indexOf(raw) !== -1) applyTheme(raw);
-  } catch (e) { /* first run: no file yet, the cached/default theme stands */ }
+    raw = (await runShell('cat ' + MODDIR + '/theme.conf')).trim();
+  } catch (e) { /* Missing config uses the first-run theme. */ }
+  applyTheme(THEMES.indexOf(raw) !== -1 ? raw : 'expressive');
 }
 const mq = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
 if (mq) {
@@ -1004,18 +1257,42 @@ function previewHTML(key) {
    Navigation
 =================================================================== */
 let currentPage = 'home';
+const nav = $('nav');
+const navItems = nav.querySelectorAll('.nav-item');
+const navIndicator = nav.querySelector('.nav-indicator');
+
+function positionNavIndicator(slide) {
+  if (document.documentElement.dataset.theme !== 'expressive') return;
+  const bar = nav.getBoundingClientRect();
+  const icon = nav.querySelector('[aria-current="page"] .ico').getBoundingClientRect();
+  navIndicator.classList.toggle('sliding', slide);
+  navIndicator.style.width = icon.width + 'px';
+  navIndicator.style.top = (icon.top - bar.top) + 'px';
+  navIndicator.style.transform = 'translateX(' + (icon.left - bar.left) + 'px)';
+}
+function layoutNav() {
+  requestAnimationFrame(function () { positionNavIndicator(false); });
+}
+layoutNav();
+if (document.fonts) document.fonts.ready.then(layoutNav);
+window.addEventListener('resize', layoutNav);
+window.addEventListener('orientationchange', layoutNav);
+
 function showPage(name) {
+  if (PAGES.indexOf(name) === -1) return;
+  if (name !== currentPage) $('page-' + currentPage).hidden = true;
   currentPage = name;
-  PAGES.forEach(function (p) { $('page-' + p).hidden = (p !== name); });
-  document.querySelectorAll('.nav-item').forEach(function (b) {
+  $('page-' + name).hidden = false;
+  navItems.forEach(function (b) {
     if (b.dataset.page === name) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   });
   $('scroller').scrollTop = 0;
+  positionNavIndicator(true);
   if (name === 'home') { refreshStatus(); setTimeout(fieldResize, 0); }
   if (name === 'logs') { renderErrorBanner(); refreshLog(); }
   if (name === 'tune') loadTune();
 }
-document.querySelectorAll('.nav-item').forEach(function (b) { b.onclick = function () { showPage(b.dataset.page); }; });
+navItems.forEach(function (b) { b.onclick = function () { showPage(b.dataset.page); }; });
 $('see-all').onclick = function () { showPage('logs'); };
 
 /* ===================================================================
@@ -1128,6 +1405,7 @@ const S = {
 };
 let noBridge = false;
 let busy = null, busyTimer = 0;
+let savingLimit = false, limitKnown = false;
 // Bumped by every state-changing action (a finger-count pick, Start, Stop, Tune, verbose)
 // the instant it's triggered, before any await. An already in-flight refreshStatus()
 // captured an earlier value; on resolving it checks it's still current and discards
@@ -1142,66 +1420,139 @@ function setBusy(kind) {
   renderHome();
 }
 
-// v3.14 status, fixed for speed: pgrep first (instant, works with the
-// old binary too), pidfile second (one file read, works with the new
-// binary), virtual-device existence last (one grep). The previous v3.14
-// code scanned every process in /proc on every poll when the pidfile
-// was missing — and the pidfile IS missing on most installs, because
-// the bundled binary is still v3.13 and never writes one. That scan
-// took seconds per poll and made the whole page lag / stay blank.
-const STATUS_CMD = withDir([
+// Only report a PID after checking comm. The retry needs just cat and shell builtins.
+const STATUS_PROBE = withDir([
   ': tg-status',
-  'M=@M@; L=$M/touchguard.log; T=/data/local/tmp/touchguard.pid',
-  'P=$(pgrep -x touchguard 2>/dev/null | head -n 1); U=""',
-  'if [ -z "$P" ] && [ -f "$T" ]; then P=$(cat "$T" 2>/dev/null | tr -d " "); [ -n "$P" ] && grep -q touchguard /proc/$P/cmdline 2>/dev/null || P=""; fi',
-  'if [ -z "$P" ] && grep -lq "TouchGuard Virtual Touchscreen" /sys/class/input/input*/name 2>/dev/null; then P="virt"; fi',
-  'if [ -n "$P" ] && [ "$P" != "virt" ]; then S=$(awk "{print \\$22}" /proc/$P/stat 2>/dev/null); N=$(cut -d. -f1 /proc/uptime); [ -n "$S" ] && U=$((N - S / 100)); fi',
-  'echo "$(cat $M/max_fingers.conf 2>/dev/null)|$P|$([ -f $M/touchguard ] && echo 1 || echo 0)|$([ -f $M/enabled ] && echo 1 || echo 0)|$([ -f /data/local/tmp/touchguard_disable ] && echo 1 || echo 0)|$(tail -n 400 $L 2>/dev/null | grep -c "suppressed as excess finger")|$(tail -n 400 $L 2>/dev/null | grep -c "hiding it")|$(tail -n 400 $L 2>/dev/null | grep -c "forcing clear")|$(tail -n 400 $L 2>/dev/null | grep -c "starting touchguard on")|$U|$(cat $M/verbose_log.conf 2>/dev/null)|$([ -f /data/local/tmp/touchguard_paused ] && echo 1 || echo 0)"',
-  'echo "@@"',
-  'grep -E "suppressed as excess|hiding it|forcing clear|screen woke|EVIOCGRAB|cannot open|uinput|not found among|daemon exited|binary missing|TS_NAME|starting touchguard|disable flag|stuck touch" $L 2>/dev/null | tail -n 5',
+  'M=@M@; P=; D=; F=; U=',
+  'set -f',
+  'for field in $(cat "$M/touchguard.status" 2>/dev/null || true); do',
+  '  case "$field" in pid=*) D=${field#pid=} ;; max_fingers=[1-5]) F=${field#max_fingers=} ;; started=*) U=${field#started=} ;; esac',
+  'done',
+  'set +f',
+  'for pid in "$D" "$(cat /data/local/tmp/touchguard.pid 2>/dev/null || true)"; do',
+  '  case "$pid" in ""|0*|*[!0-9]*) continue ;; esac',
+  '  if [ "$(cat /proc/$pid/comm 2>/dev/null)" = touchguard ]; then P=$pid; break; fi',
+  'done',
+  'if [ -z "$P" ] || [ "$P" != "$D" ]; then F=; U=; fi',
+  'case "$U" in *[!0-9]*) U= ;; esac',
 ].join('\n'));
+const STATUS_FALLBACK = STATUS_PROBE + '\necho "TGSTATUS|$F|$P||||||||$U"';
+const STATUS_CMD = [
+  STATUS_PROBE,
+  'if [ -z "$P" ]; then',
+  '  if grep -q \'^N: Name="TouchGuard Virtual Touchscreen"$\' /proc/bus/input/devices 2>/dev/null; then P=virt',
+  '  else',
+  '    for name in /sys/class/input/input*/name /sys/class/input/event*/device/name; do',
+  '      if grep -q "^TouchGuard Virtual Touchscreen$" "$name" 2>/dev/null; then P=virt; break; fi',
+  '    done',
+  '  fi',
+  'fi',
+  'C=$(cat "$M/max_fingers.conf" 2>/dev/null || true); case "$C" in [1-5]) F=$C ;; esac',
+  'V=$(cat "$M/verbose_log.conf" 2>/dev/null || true); case "$V" in 0|1) ;; *) V=0 ;; esac',
+  'B=0; E=0; X=0; A=0; L=$M/touchguard.log',
+  '[ -f "$M/touchguard" ] && B=1; [ -f "$M/enabled" ] && E=1',
+  '[ -f /data/local/tmp/touchguard_disable ] && X=1; [ -f /data/local/tmp/touchguard_paused ] && A=1',
+  'log=$(tail -n 400 "$L" 2>/dev/null || true)',
+  'burst=$(printf "%s\\n" "$log" | grep -c "suppressed as excess finger" 2>/dev/null || true)',
+  'stuck=$(printf "%s\\n" "$log" | grep -c "hiding it" 2>/dev/null || true)',
+  'clear=$(printf "%s\\n" "$log" | grep -c "forcing clear" 2>/dev/null || true)',
+  'starts=$(printf "%s\\n" "$log" | grep -c "starting touchguard on" 2>/dev/null || true)',
+  'echo "TGSTATUS|$F|$P|$B|$E|$X|$burst|$stuck|$clear|$starts|$U|$V|$A"',
+  'echo "@@"',
+  'grep -E "suppressed as excess|hiding it|forcing clear|screen woke|EVIOCGRAB|cannot open|uinput|not found among|daemon exited|binary missing|TS_NAME|starting touchguard|disable flag|stuck touch" "$L" 2>/dev/null | tail -n 5 2>/dev/null || true',
+  'echo "@@"',
+].join('\n');
+
+function readLimit(value) {
+  const text = value.trim();
+  return /^[1-5]$/.test(text) ? Number(text) : null;
+}
+async function readSavedLimit() {
+  return readLimit(await runShell('cat ' + MODDIR + '/max_fingers.conf 2>/dev/null'));
+}
+
+function parseStatusOutput(raw) {
+  const prefix = 'TGSTATUS|';
+  const count = v => /^\d+$/.test(v) && Number.isSafeInteger(+v) ? +v : 0;
+  const lines = raw.split('\n').map(line => line.trim());
+  let result = null;
+  for (let i = 0; i < lines.length; i++) {
+    const marker = lines[i].indexOf(prefix);
+    const marked = marker >= 0;
+    const f = lines[i].slice(marked ? marker + prefix.length : 0).split('|').map(v => v.trim());
+    if (!marked && (result || f.length !== 12)) continue;
+    const pid = f[1];
+    if (pid === '' ? f.length < 3 : !/^(?:[1-9]\d*|virt)$/.test(pid)) continue;
+    const start = lines.indexOf('@@', i + 1);
+    const end = lines.indexOf('@@', start + 1);
+    // Field 9 is the daemon's Unix start time. Older replies gave elapsed seconds.
+    result = {
+      pid, fingers: readLimit(f[0]), running: !!pid,
+      burst: count(f[5]), stuck: count(f[6]), failsafe: count(f[7]), starts: Math.max(pid ? 1 : 0, count(f[8])),
+      started: marked && pid ? count(f[9]) : 0,
+      up: !marked && pid && /^\d+$/.test(f[9]) ? count(f[9]) : null,
+      recent: start < 0 ? [] : lines.slice(start + 1, end < 0 ? undefined : end).filter(Boolean),
+    };
+    // A short reply provides no evidence about the on-disk flags.
+    if (/^[01]$/.test(f[2])) result.binOk = f[2] === '1';
+    if (/^[01]$/.test(f[3])) result.enabled = f[3] === '1';
+    if (/^[01]$/.test(f[4])) result.disabled = f[4] === '1';
+    if (/^[01]$/.test(f[10])) result.verbose = Number(f[10]);
+    if (/^[01]$/.test(f[11])) result.paused = f[11] === '1';
+    if (marked) break;
+  }
+  return result;
+}
 
 let statusInFlight = false;
-async function refreshStatus() {
-  if (statusInFlight) return; // never queue a second status poll behind a slow one
+async function refreshStatus(force = false, deadline = Date.now() + 5000) {
+  if (statusInFlight && !force) return; // actions can supersede an older background poll
   statusInFlight = true;
   const myGen = stateGeneration;
   const mySeq = ++statusSeq;
-  let raw;
+  let status;
   try {
-    raw = await runShell(STATUS_CMD);
+    // Leave the retry up to one second within the caller's deadline.
+    const firstDeadline = deadline - Math.min(1000, Math.max(0, deadline - Date.now()) / 2);
+    for (const cmd of [STATUS_CMD, STATUS_FALLBACK]) {
+      const until = cmd === STATUS_CMD ? firstDeadline : deadline;
+      const raw = await beforeDeadline(runShell(cmd), until, 'Filter status timed out.').catch(() => '');
+      if (myGen !== stateGeneration || mySeq !== statusSeq) return;
+      status = parseStatusOutput(raw);
+      if (status) break;
+    }
+    if (!status) throw new Error('Could not read filter status.');
+    // A delayed snapshot can still contain a valid but outdated limit.
+    const fingers = status.fingers;
+    if (!savingLimit && limitKnown && fingers !== null && fingers !== S.fingers) {
+      const confirmed = await beforeDeadline(readSavedLimit(), deadline, 'Limit check timed out.').catch(function () { return null; });
+      if (confirmed !== fingers) status.fingers = null;
+    }
   } catch (e) {
-    statusInFlight = false;
     if (myGen !== stateGeneration || mySeq !== statusSeq) return;
     noBridge = !shellExec();
     S.error = e.message; S.loaded = true; renderHome();
     return;
+  } finally {
+    if (mySeq === statusSeq) statusInFlight = false;
   }
-  statusInFlight = false;
   if (myGen !== stateGeneration || mySeq !== statusSeq) return; // a newer action/poll started while this was in flight, discard
   noBridge = false; S.error = '';
-  const parts = raw.trim().split(/\n@@\n?/);
-  const f = (parts[0] || '').split('|');
-  S.fingers = toNum(f[0]) || 2;
-  S.running = (f[1] || '').trim().length > 0;
-  S.binOk = f[2] === '1'; S.enabled = f[3] === '1'; S.disabled = f[4] === '1';
-  S.burst = toNum(f[5]); S.stuck = toNum(f[6]); S.failsafe = toNum(f[7]); S.starts = toNum(f[8]);
-  S.up = (f[9] || '').trim() === '' ? null : toNum(f[9]);
-  S.verbose = toNum(f[10]);
-  S.paused = (f[11] || '').trim() === '1';
-  S.recent = (parts[1] || '').split('\n').filter(function (l) { return l.trim(); });
+  const { pid, started, fingers, ...snapshot } = status;
+  if (!savingLimit && fingers !== null) { S.fingers = fingers; limitKnown = true; }
+  Object.assign(S, snapshot);
+  if (started) S.up = Math.max(0, Math.floor(Date.now() / 1000) - started);
   S.loaded = true;
-  if (busy === 'starting' && !S.running) { /* still coming up, keep the transitional state */ }
-  else if (busy === 'stopping' && S.running) { /* still going down */ }
-  else if (busy) { busy = null; clearTimeout(busyTimer); }
+  $('log-caption').textContent = 'The filter has started ' + S.starts + (S.starts === 1 ? ' time' : ' times') + ' since the log began. Newest events first.';
   renderHome();
   renderTools();
   if (currentPage === 'logs') renderErrorBanner();
+  return pid; // PID, "virt", or empty for off. An unsuccessful poll returns undefined.
 }
 
 function diagnosis() {
   const d = [];
-  if (S.loaded && !S.binOk) d.push('The filter program itself is missing. Try reinstalling the module.');
+  if (S.loaded && !S.running && !S.binOk) d.push('The filter program itself is missing. Try Find & Fix.');
   if (S.loaded && S.enabled && !S.disabled && !S.running && S.binOk) d.push('The filter should be running but stopped on its own. Check the log below, or hit Start again on Home.');
   return d;
 }
@@ -1226,6 +1577,8 @@ function renderHome() {
     state = 'on'; t = 'Starting\u2026'; s = 'No reboot needed.'; label = 'Starting\u2026'; cls = 'start'; disabled = true;
   } else if (busy === 'stopping') {
     state = 'off'; t = 'Stopping\u2026'; s = '\u00a0'; label = 'Stopping\u2026'; cls = 'start'; disabled = true;
+  } else if (S.error) {
+    state = 'warn'; t = 'Couldn’t check the filter'; s = S.error; label = 'Retry'; cls = 'retry';
   } else if (S.running) {
     state = 'on'; t = 'Filter is on';
     s = 'Allowing up to ' + n + ' finger' + (n > 1 ? 's' : '') + ' at once.' + (S.up !== null ? ' Running for ' + fmtDuration(S.up) + '.' : '');
@@ -1234,7 +1587,7 @@ function renderHome() {
     state = 'warn'; t = 'Paused for a moment'; s = 'A touch got stuck, so TouchGuard stopped for a few seconds. It restarts by itself.';
     label = 'Stop filter'; cls = 'stop';
   } else if (!S.binOk) {
-    state = 'warn'; t = 'Filter needs attention'; s = 'The filter program is missing. Try reinstalling the module.'; label = 'Start filter'; cls = 'start';
+    state = 'warn'; t = 'Filter needs attention'; s = 'The filter program is missing. Try Find & Fix.'; label = 'Start filter'; cls = 'start';
   } else if (S.enabled && !S.disabled) {
     state = 'warn'; t = 'Filter stopped on its own'; s = 'Start it again, or open Logs to see why.'; label = 'Start filter'; cls = 'start';
   } else {
@@ -1242,10 +1595,11 @@ function renderHome() {
   }
   hero.className = 'hero is-' + state;
   title.textContent = t; sub.textContent = s;
-  btn.textContent = label; btn.className = 'power ' + cls; btn.disabled = disabled;
-  btn.onclick = cls === 'stop' ? stopDaemon : startDaemon;
+  btn.textContent = label; btn.className = 'power ' + (cls === 'stop' ? 'stop' : 'start'); btn.disabled = disabled || savingLimit;
+  btn.onclick = cls === 'retry' ? function () { refreshStatus(true); } : cls === 'stop' ? stopDaemon : function () { startDaemon(); };
 
   highlight(n);
+  for (let i = 1; i <= MAX_OPTION; i++) $('btn-' + i).disabled = savingLimit || !!busy;
   $('field-note').hidden = !(S.loaded && !noBridge && !S.running && !busy);
   $('st-caught').textContent = S.burst + S.stuck;
   $('st-bursts').textContent = S.burst;
@@ -1267,65 +1621,156 @@ function renderHome() {
 })();
 
 /* ===================================================================
-   Fix TouchGuard — runs fix-touchguard.sh and renders its
-   OK| / FIXED| / FAIL| / INFO| lines as a plain-language checklist.
+   Fix TouchGuard — each poll returns a complete snapshot of this run.
 =================================================================== */
-async function runFix() {
-  const btn = $('btn-fix-run'), steps = $('fix-steps'), result = $('fix-result');
-  btn.disabled = true; btn.textContent = 'Fixing…';
-  steps.innerHTML = ''; result.hidden = true; result.textContent = '';
-  try {
-    const raw = await runShell('sh ' + MODDIR + '/fix-touchguard.sh 2>&1');
-    raw.split('\n').forEach(function (line) {
-      const p = line.split('|'); if (p.length < 2) return;
-      const kind = p[0], title = p[1], detail = p.slice(2).join('|');
-      if (kind === 'RESULT') {
-        result.hidden = false;
-        result.innerHTML = '<b>' + title + '</b><br>' + detail;
-        return;
-      }
-      const mark = kind === 'OK' ? '✓' : kind === 'FIXED' ? '✓ fixed' : kind === 'FAIL' ? '✗' : '•';
-      const div = document.createElement('div');
-      div.style.cssText = 'padding:8px 0;border-top:1px solid var(--outline-variant, #ddd)';
-      div.innerHTML = '<b>' + mark + ' ' + title + '</b><br><span>' + detail + '</span>';
-      steps.appendChild(div);
-    });
-    toast('Fix finished — check the list above.');
-    refreshStatus();
-  } catch (e) {
-    result.hidden = false; result.textContent = 'Could not run the fix: ' + e.message;
+const FIX_START = withDir([
+  'M=@M@',
+  'if [ ! -r "$M/fix-touchguard.sh" ]; then echo "Fix script is missing."',
+  'elif ! rm -f "$M/fix-progress.txt" /data/local/tmp/touchguard-fix-progress.txt "$M/fix-output.log"; then echo "Could not clear previous fix results."',
+  'else',
+  '  nohup sh "$M/fix-touchguard.sh" > "$M/fix-output.log" 2>&1 </dev/null &',
+  'fi',
+].join('\n'));
+const FIX_READ = withDir([
+  'P=@M@/fix-progress.txt; T=/data/local/tmp/touchguard-fix-progress.txt',
+  'if [ -s "$P" ] && cat "$P" 2>/dev/null; then :',
+  'elif [ ! -L "$T" ] && [ -s "$T" ] && cat "$T" 2>/dev/null; then :',
+  'else cat @M@/fix-output.log 2>/dev/null; fi',
+].join('\n'));
+
+function paintFix(raw) {
+  const rows = [], failed = [];
+  let current = '', pct = null, done = '', detail = '';
+  for (const line of raw.split(/\r?\n/)) {
+    const [tag, value, ...rest] = line.split('|');
+    if (tag === 'PCT' && /^\d+$/.test(value)) pct = Math.min(100, Number(value));
+    else if (tag === 'DONE' && /^(ready|needs-attention)$/.test(value)) done = value;
+    else if (tag === 'RESULT') {
+      done = value === 'TouchGuard is ready' ? 'ready' : 'needs-attention';
+      detail = rest.join('|');
+    } else {
+      const kind = tag === 'STEP' ? value : tag.toLowerCase();
+      const text = tag === 'STEP' ? rest.join('|') : value + ': ' + rest.join('|');
+      if (kind === 'run') { current = text; continue; }
+      if (!/^(ok|fixed|fail|info)$/.test(kind)) continue;
+      if (kind !== 'info') current = '';
+      if (kind === 'fail') failed.push(text.split(':')[0]);
+      rows.push({ kind, text });
+    }
   }
-  btn.disabled = false; btn.textContent = 'Find & Fix TouchGuard';
+  if (current && !done) rows.push({ kind: 'run', text: current });
+  const steps = $('fix-steps');
+  steps.textContent = '';
+  for (const row of rows) {
+    const item = document.createElement('li'), mark = document.createElement('b');
+    item.className = row.kind;
+    mark.textContent = { ok: '✓', fixed: '✓', fail: '✗', info: '•', run: '' }[row.kind];
+    item.appendChild(mark);
+    item.appendChild(document.createTextNode((row.kind === 'fixed' ? 'Fixed — ' : '') + row.text));
+    steps.appendChild(item);
+  }
+  if (done) pct = 100;
+  const bar = $('fix-bar');
+  if (pct === null) bar.removeAttribute('value'); else bar.value = pct;
+  $('fix-percent').textContent = pct === null ? 'Working…' : pct + '%';
+  const result = $('fix-result');
+  if (done === 'ready' && !failed.length) {
+    result.textContent = 'TouchGuard is ready. The filter is running.';
+  } else if (done) {
+    result.textContent = 'TouchGuard needs attention. ' + (failed.length ? 'Failed steps: ' + failed.join(', ') : detail || 'Check the logs.');
+  } else {
+    result.textContent = current || (rows.length ? 'Checking TouchGuard…' : 'Waiting for the first check…');
+  }
+  return !!done;
+}
+
+async function runFix() {
+  const btn = $('btn-fix-run'), result = $('fix-result');
+  if (btn.disabled) return;
+  btn.disabled = true; btn.textContent = 'Fixing...';
+  $('btn-fix-restart').disabled = true;
+  $('fix-progress').hidden = result.hidden = false;
+  paintFix('PCT|0');
+  const deadline = Date.now() + 90000;
+  const timeout = 'Timed out after 90 seconds. The fix may still be running. Check the logs.';
+  let last = '';
+  try {
+    const error = await beforeDeadline(runShell(FIX_START), deadline, timeout);
+    if (error.trim()) throw new Error(error.trim());
+    while (true) {
+      await delay(500);
+      if (Date.now() >= deadline) throw new Error(timeout);
+      const raw = await beforeDeadline(runShell(FIX_READ), deadline, timeout);
+      if (!raw.trim() || raw === last) continue;
+      last = raw;
+      if (paintFix(raw)) { toast(result.textContent); return; }
+    }
+  } catch (e) {
+    $('fix-progress').hidden = true;
+    const active = $('fix-steps').querySelector('.run');
+    if (active) active.remove();
+    result.textContent = e.message;
+    toast(e.message, 'err');
+  } finally {
+    btn.disabled = false; btn.textContent = 'Find & Fix TouchGuard';
+    $('btn-fix-restart').disabled = false;
+    refreshStatus(true);
+  }
 }
 $('btn-fix-run').onclick = runFix;
 $('btn-fix-restart').onclick = function () { showPage('home'); startDaemon(); };
 $('btn-fix-logs').onclick = function () { showPage('logs'); };
 
-async function startDaemon() {
+// A supervisor launched by service.sh can already be waiting to restart
+// the daemon. Match only that shell invocation, never the bridge command.
+const SUPERVISOR = '"^([^ ]*/)?sh ' + MODDIR + '/launch[.]sh$"';
+const LAUNCH = withDir([
+  'CG=""; for c in /sys/fs/cgroup/cgroup.procs /dev/cg2_bpf/cgroup.procs; do [ -w "$c" ] && CG="$c" && break; done',
+  '(',
+  '  if command -v setsid >/dev/null 2>&1; then setsid sh @M@/launch.sh >/dev/null 2>&1 </dev/null &',
+  '  else sh @M@/launch.sh >/dev/null 2>&1 </dev/null & fi',
+  '  CPID=$!; [ -n "$CG" ] && echo "$CPID" > "$CG" 2>/dev/null',
+  ')',
+].join('\n'));
+
+async function startDaemon(previous = '') {
+  if (busy || (savingLimit && !previous)) return;
   stateGeneration++;
   setBusy('starting');
+  const saved = previous ? 'Limit saved. ' : '';
   try {
-    await runShell('rm -f /data/local/tmp/touchguard_disable');
-    await runShell('touch ' + MODDIR + '/enabled');
-    // A supervisor loop from boot (service.sh) is very likely already alive here.
-    // Launching a second one means two loops fighting over the same EVIOCGRAB
-    // forever, so only launch if nothing is already running. (Fix from v3.3, kept.)
-    const already = await runShell('pgrep -f "' + MODDIR + '/launch.sh" 2>/dev/null');
-    if (already && already.trim()) {
-      // Supervisor alive is not enough — verify the daemon itself.
-      await new Promise(function (r) { setTimeout(r, 2000); });
-      const st = await runShell(STATUS_CMD);
-      const pid = (st.split('\n')[0] || '').split('|')[1] || '';
-      if (pid.trim()) { toast('Already running'); setBusy(null); setTimeout(refreshStatus, 400); return; }
-      // Supervisor alive but daemon dead: kill the stale loop once and start fresh.
-      await runShell('pkill -f "' + MODDIR + '/launch.sh"; sleep 1');
+    await runShell('rm -f /data/local/tmp/touchguard_disable && touch ' + MODDIR + '/enabled');
+    if (previous) await runShell('pkill -x touchguard');
+    const supervised = (await runShell('pgrep -f ' + SUPERVISOR + ' 2>/dev/null')).trim();
+    if (!supervised) await runShell(LAUNCH);
+    const started = Date.now();
+    let sawOff = false, retry = supervised && !previous;
+    while (true) {
+      await delay(Math.min(400, Math.max(0, started + 4900 - Date.now())));
+      const pid = await refreshStatus(true, started + 5000);
+      if (pid === '') sawOff = true;
+      // During shutdown the old PID or its virtual device can linger.
+      if (pid && (!previous || sawOff || (pid !== 'virt' && pid !== previous))) {
+        toast(previous ? 'Limit set to ' + S.fingers + '. Filter restarted.' : 'Filter started. No reboot needed.');
+        return;
+      }
+      const elapsed = Date.now() - started;
+      if (elapsed >= 4900) break;
+      if (retry && pid === '' && elapsed >= 2000) {
+        retry = false;
+        await runShell('pkill -f ' + SUPERVISOR + ' 2>/dev/null\n' + LAUNCH);
+      }
     }
-    await runShell('CG=""; for c in /sys/fs/cgroup/cgroup.procs /dev/cg2_bpf/cgroup.procs; do [ -w "$c" ] && CG="$c" && break; done; ( if command -v setsid >/dev/null 2>&1; then setsid sh ' + MODDIR + '/launch.sh >/dev/null 2>&1 & else sh ' + MODDIR + '/launch.sh >/dev/null 2>&1 & fi; CPID=$!; [ -n "$CG" ] && echo "$CPID" > "$CG" 2>/dev/null )');
-    toast('Filter started. No reboot needed.');
-    setTimeout(refreshStatus, 1800);
+    const reason = S.error ? 'Couldn’t verify the filter status.' : !S.binOk ? 'Filter program missing.' :
+      previous ? 'Couldn’t verify the filter restart.' : 'Filter did not start.';
+    toast(saved + reason + ' Try Find & Fix.', 'err');
   } catch (e) {
-    setBusy(null); toast('Couldn\u2019t start: ' + e.message, 'err');
+    toast(saved + 'Couldn’t start the filter: ' + e.message, 'err');
+  } finally {
+    setBusy(null);
   }
+  // Success returns inside the loop. Finish the failure refresh before a limit change ends.
+  await refreshStatus(true);
 }
 
 async function stopDaemon() {
@@ -1335,24 +1780,44 @@ async function stopDaemon() {
     await runShell('touch /data/local/tmp/touchguard_disable');
     await runShell('pkill -x touchguard');
     await runShell('rm -f ' + MODDIR + '/enabled');
-    toast('Filter stopped. It won\u2019t start at the next boot either.');
-    setTimeout(refreshStatus, 900);
+    await delay(900);
+    const pid = await refreshStatus(true);
+    if (pid === '') toast('Filter stopped. It won\u2019t start at the next boot either.');
+    else toast(pid ? 'The filter is still running.' : 'Couldn’t verify that the filter stopped.', 'err');
   } catch (e) {
-    setBusy(null); toast('Couldn\u2019t stop: ' + e.message, 'err');
+    toast('Couldn\u2019t stop: ' + e.message, 'err');
+  } finally {
+    setBusy(null);
   }
 }
 
 async function setMaxFingers(n) {
-  if (S.loaded && n === S.fingers) { highlight(n); return; }
+  if (savingLimit || busy || !Number.isInteger(n) || n < 1 || n > MAX_OPTION) return;
+  if (limitKnown && S.fingers === n) return;
+  const previous = S.fingers;
+  savingLimit = true;
   stateGeneration++;
-  S.fingers = n; highlight(n); renderHome();
+  S.fingers = n; renderHome();
   try {
     await runShell('echo ' + n + ' > ' + MODDIR + '/max_fingers.conf');
-    await runShell('pkill -x touchguard');
-    toast('Limit set to ' + n + '. Restarting the filter.');
-    setTimeout(refreshStatus, 1800);
+    const actual = await readSavedLimit();
+    limitKnown = actual !== null;
+    if (actual !== n) {
+      S.fingers = actual === null ? previous : actual;
+      toast(actual === null ? 'Couldn’t verify the saved limit.' : 'Couldn’t set the limit. It is ' + actual + '.', 'err');
+      return;
+    }
+    const pid = await refreshStatus(true);
+    if (pid) await startDaemon(pid);
+    else if (pid === '') toast('Limit saved as ' + n + '. It takes effect when the filter starts.');
+    else toast('Limit saved. Couldn’t check whether the filter is running.', 'err');
   } catch (e) {
-    toast('Couldn\u2019t apply: ' + e.message, 'err');
+    S.fingers = previous;
+    toast('Couldn’t verify the limit: ' + e.message, 'err');
+  } finally {
+    stateGeneration++; // discard any poll started while the write was pending
+    savingLimit = false;
+    renderHome();
   }
 }
 
@@ -1471,7 +1936,6 @@ function renderLog() {
   if (!lines.length) raw.innerHTML = '<div class="r-v">no log entries yet</div>';
   raw.scrollTop = raw.scrollHeight;
   $('feed').hidden = showRaw; raw.hidden = !showRaw;
-  $('log-caption').textContent = 'The filter has started ' + S.starts + (S.starts === 1 ? ' time' : ' times') + ' since the log began. Newest events first.';
 }
 
 async function refreshLog() {

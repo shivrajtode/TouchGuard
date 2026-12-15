@@ -11,16 +11,36 @@
 #   INFO|Title|detail
 # Exit 0 if the filter is running at the end, 1 otherwise.
 MODDIR="$(cd "$(dirname "$0")" && pwd)"
-TMPD="/data/local/tmp"
+TMPD="${TG_TMPDIR:-/data/local/tmp}"
+SYS_INPUT="${TG_SYS_INPUT:-/sys/class/input}"
+PROC_INPUT="${TG_PROC_INPUT:-/proc/bus/input/devices}"
 LOG="$MODDIR/touchguard.log"
+BIN="$MODDIR/touchguard"
 OK=0
+FAILED=""
 
-step_ok()    { echo "OK|$1|$2"; }
-step_fixed() { echo "FIXED|$1|$2"; }
-step_fail()  { echo "FAIL|$1|$2"; OK=1; }
-step_info()  { echo "INFO|$1|$2"; }
+PROGRESS="$MODDIR/fix-progress.txt"
+MIRROR="$TMPD/touchguard-fix-progress.txt"
+printf '' > "$PROGRESS"
+if [ -L "$MIRROR" ] || ! printf '' 2>/dev/null > "$MIRROR"; then MIRROR=""; fi
+
+progress() {
+  printf '%s\n' "$1" >> "$PROGRESS"
+  if [ -n "$MIRROR" ]; then printf '%s\n' "$1" 2>/dev/null >> "$MIRROR"; fi
+}
+step_run()   { progress "PCT|$1"; progress "STEP|run|$2"; }
+step_ok()    { printf 'OK|%s|%s\n' "$1" "$2"; progress "STEP|ok|$1: $2"; }
+step_fixed() { printf 'FIXED|%s|%s\n' "$1" "$2"; progress "STEP|fixed|$1: $2"; }
+step_fail()  {
+  printf 'FAIL|%s|%s\n' "$1" "$2"
+  progress "STEP|fail|$1: $2"
+  FAILED="${FAILED:+$FAILED, }$1"
+  OK=1
+}
+step_info()  { printf 'INFO|%s|%s\n' "$1" "$2"; progress "STEP|info|$1: $2"; }
 
 # --- 1. touch input -------------------------------------------------
+step_run 0 "Detecting touch input"
 CANDS=""
 [ -x "$MODDIR/detect-touch.sh" ] && CANDS="$(sh "$MODDIR/detect-touch.sh" 2>/dev/null)"
 if [ -z "$CANDS" ]; then
@@ -42,45 +62,62 @@ else
 fi
 
 # --- 2. binary ------------------------------------------------------
-BIN_OK=0
-if [ -x "$MODDIR/touchguard" ]; then
-  OUT="$("$MODDIR/touchguard" 2>&1)"
-  case "$OUT" in
-    *usage:*excess-quarantine*) BIN_OK=1; step_ok "Filter binary" "touchguard runs and has the v3.14.3 features" ;;
-    *usage:*) step_info "Filter binary" "Binary runs but is the old pre-pause build — trying to rebuild from source" ;;
-    *) step_info "Filter binary" "Binary did not print a usage line — trying to rebuild from source" ;;
+step_run 20 "Checking the filter binary"
+binary_works() {
+  [ -x "$1" ] || return 1
+  case "$("$1" 2>&1)" in
+    *usage:*excess-quarantine*) return 0 ;;
+    *usage:*) [ "$2" = touchguard-arm64-v313 ] ;;
+    *) return 1 ;;
   esac
-else
-  step_info "Filter binary" "Binary missing — trying to build from source"
-fi
-if [ "$BIN_OK" = 0 ]; then
-  if [ -x "$MODDIR/build.sh" ]; then
-    if sh "$MODDIR/build.sh" >/dev/null 2>&1 && [ -x "$MODDIR/touchguard" ]; then
-      OUT="$("$MODDIR/touchguard" 2>&1)"
-      case "$OUT" in
-        *usage:*) BIN_OK=1; step_fixed "Filter binary" "Rebuilt from source, binary now runs" ;;
-        *) step_fail "Filter binary" "Build finished but the binary still does not run — see build.log" ;;
-      esac
-    else
-      # Fall back to the bundled prebuilt binary if one is present.
-      if [ -f "$MODDIR/prebuilt/touchguard-arm64" ]; then
-        cp -f "$MODDIR/prebuilt/touchguard-arm64" "$MODDIR/touchguard" 2>/dev/null && chmod 755 "$MODDIR/touchguard"
-        BIN_OK=1; step_fixed "Filter binary" "No compiler available — restored the bundled binary (works, without the newest features)"
-      else
-        step_fail "Filter binary" "No compiler and no bundled binary. In Termux: pkg install clang, then run this fix again."
-      fi
-    fi
+}
+
+restore_binary() {
+  if cp -f "$MODDIR/prebuilt/$1" "$BIN.new.$$" 2>/dev/null &&
+     chmod 755 "$BIN.new.$$" 2>/dev/null && binary_works "$BIN.new.$$" "$1" &&
+     mv -f "$BIN.new.$$" "$BIN" 2>/dev/null; then
+    step_fixed "Filter binary" "Restored prebuilt/$1 and verified usage"
+    return 0
   fi
+  rm -f "$BIN.new.$$"
+  return 1
+}
+
+ensure_binary() {
+  if binary_works "$BIN" installed; then
+    step_ok "Filter binary" "touchguard runs and supports excess-quarantine"
+    return 0
+  fi
+  step_info "Filter binary" "Missing, outdated or broken — checking the bundled binary"
+  restore_binary touchguard-arm64 && return 0
+  if [ -f "$MODDIR/build.sh" ]; then
+    step_info "Filter binary" "Bundled binary unavailable or invalid — trying a source build"
+    if sh "$MODDIR/build.sh" >/dev/null 2>&1 && binary_works "$BIN" built; then
+      step_fixed "Filter binary" "Rebuilt from source and verified usage"
+      return 0
+    fi
+    step_info "Filter binary" "Build failed or produced an unusable binary — retrying bundled binaries"
+    restore_binary touchguard-arm64 && return 0
+  fi
+  restore_binary touchguard-arm64-v313
+}
+
+BIN_OK=1
+if ! ensure_binary; then
+  BIN_OK=0
+  step_fail "Filter binary" "No working binary after checking the build and both bundled copies — check build.log"
 fi
 
 # --- 3. configs -----------------------------------------------------
-for pair in "max_fingers.conf:2" "stale_ms.conf:30000" "stale_px.conf:15" "max_block_ms.conf:4000" "stale_pause_s.conf:3" "top_zone_pct.conf:15" "top_zone_stale_ms.conf:1500" "wake_grace_ms.conf:6000" "theme.conf:glass" "verbose_log.conf:0" "update_dismissed.conf:0"; do
+step_run 40 "Checking settings"
+for pair in "max_fingers.conf:2" "stale_ms.conf:30000" "stale_px.conf:15" "max_block_ms.conf:4000" "stale_pause_s.conf:3" "top_zone_pct.conf:15" "top_zone_stale_ms.conf:1500" "wake_grace_ms.conf:6000" "theme.conf:expressive" "verbose_log.conf:0" "update_dismissed.conf:0"; do
   _f="${pair%%:*}"; _d="${pair##*:}"
   if [ ! -f "$MODDIR/$_f" ]; then echo "$_d" > "$MODDIR/$_f"; step_fixed "Settings" "Recreated missing $_f with default $_d"; fi
 done
 step_ok "Settings" "All config files present"
 
 # --- 4. uinput ------------------------------------------------------
+step_run 50 "Checking virtual touchscreen support"
 if [ -e /dev/uinput ]; then
   step_ok "Virtual touchscreen" "/dev/uinput is present"
 else
@@ -88,28 +125,45 @@ else
 fi
 
 # --- 5. duplicate supervisors, disable flag, start ------------------
+step_run 60 "Checking the filter supervisor"
 rm -f "$TMPD/touchguard_disable"
 touch "$MODDIR/enabled"
 # Kill duplicate launch.sh loops, keep at most one.
-SUP_COUNT="$(pgrep -f "$MODDIR/launch.sh" 2>/dev/null | wc -l | tr -d ' ')"
-if [ -n "$SUP_COUNT" ] && [ "$SUP_COUNT" -gt 1 ]; then
-  pgrep -f "$MODDIR/launch.sh" 2>/dev/null | tail -n +2 | xargs kill 2>/dev/null
+SUP_PIDS="$(pgrep -f "^([^ ]*/)?sh $MODDIR/launch[.]sh$" 2>/dev/null)"
+SUP_COUNT=0
+for sup in $SUP_PIDS; do
+  SUP_COUNT=$((SUP_COUNT + 1))
+  if [ "$SUP_COUNT" -gt 1 ]; then kill "$sup" 2>/dev/null; fi
+done
+if [ "$SUP_COUNT" -gt 1 ]; then
   step_fixed "Supervisor" "Removed duplicate supervisor loops (was $SUP_COUNT)"
 fi
-# Is the daemon actually alive? Prefer the pidfile, fall back to /proc scan.
-RUNNING=0
-if [ -f "$TMPD/touchguard.pid" ]; then
-  _pid="$(cat "$TMPD/touchguard.pid" 2>/dev/null | tr -d ' ')"
-  if [ -n "$_pid" ] && [ -d "/proc/$_pid" ] && grep -q touchguard "/proc/$_pid/cmdline" 2>/dev/null; then RUNNING=1; fi
-fi
-if [ "$RUNNING" = 0 ]; then
-  for _p in /proc/[0-9]*; do
-    if grep -q touchguard "$_p/cmdline" 2>/dev/null; then RUNNING=1; break; fi
+
+# A stale pidfile may point to an unrelated process. v3.13 has no pidfile.
+live_daemon() {
+  case "$1" in ''|0|*[!0-9]*|"$$") return 1 ;; esac
+  [ "$(cat "/proc/$1/comm" 2>/dev/null)" = touchguard ] &&
+    grep -q '^State:[[:space:]]*[^[:space:]ZX]' "/proc/$1/status" 2>/dev/null &&
+    kill -0 "$1" 2>/dev/null
+}
+
+daemon_pid() {
+  _pid="$(cat "$TMPD/touchguard.pid" 2>/dev/null)"
+  if live_daemon "$_pid"; then echo "$_pid"; return 0; fi
+  for _pid in $(pgrep -x touchguard 2>/dev/null); do
+    if live_daemon "$_pid"; then echo "$_pid"; return 0; fi
   done
-fi
-if [ "$RUNNING" = 1 ]; then
-  step_ok "Filter running" "Daemon is running (pidfile / /proc check passed)"
-else
+  return 1
+}
+
+virtual_present() {
+  grep -Fxq 'N: Name="TouchGuard Virtual Touchscreen"' "$PROC_INPUT" 2>/dev/null ||
+    grep -Fxq 'TouchGuard Virtual Touchscreen' "$SYS_INPUT"/event*/device/name 2>/dev/null
+}
+
+INITIAL_PID="$(daemon_pid)"
+if [ -z "$INITIAL_PID" ] && [ "$BIN_OK" = 1 ] && [ "$SUP_COUNT" = 0 ]; then
+  step_run 70 "Starting the filter"
   # Start it the same way service.sh / the WebUI does, detached + root cgroup.
   CG=""
   for c in /sys/fs/cgroup/cgroup.procs /dev/cg2_bpf/cgroup.procs; do [ -w "$c" ] && CG="$c" && break; done
@@ -118,16 +172,35 @@ else
     CPID=$!
     [ -n "$CG" ] && echo "$CPID" > "$CG" 2>/dev/null
   )
-  sleep 2
-  if [ -f "$TMPD/touchguard.pid" ] && [ -d "/proc/$(cat "$TMPD/touchguard.pid" 2>/dev/null | tr -d ' ')" ]; then
-    step_fixed "Filter running" "Daemon was not running — started it, pidfile now present"
-  else
-    step_fail "Filter running" "Daemon still not running after start — open Logs and check touchguard.log for EVIOCGRAB / uinput errors"
-    OK=1
-  fi
 fi
 
+step_run 80 "Verifying the daemon and virtual touchscreen"
+# Allow time for uinput to register and for an existing supervisor to retry.
+tries=0
+while :; do
+  PID="$(daemon_pid)"
+  if [ -n "$PID" ] && virtual_present && live_daemon "$PID"; then
+    if [ "$PID" = "$INITIAL_PID" ]; then
+      step_ok "Filter running" "Daemon (PID $PID) and virtual touchscreen are active"
+    else
+      step_fixed "Filter running" "Started daemon (PID $PID) and verified the virtual touchscreen"
+    fi
+    break
+  fi
+  if [ "$tries" -ge 5 ] || [ "$BIN_OK" = 0 ]; then
+    if [ -z "$PID" ] || ! live_daemon "$PID"; then
+      step_fail "Filter running" "No live touchguard daemon — check touchguard.log for EVIOCGRAB or uinput errors"
+    else
+      step_fail "Virtual touchscreen" "Daemon (PID $PID) is running but TouchGuard Virtual Touchscreen was not found"
+    fi
+    break
+  fi
+  sleep 1
+  tries=$((tries + 1))
+done
+
 # --- 6. log errors --------------------------------------------------
+step_run 95 "Checking the filter log"
 if [ -f "$LOG" ]; then
   if grep -q "EVIOCGRAB failed" "$LOG" 2>/dev/null; then
     step_info "Log check" "Log shows EVIOCGRAB failed — another process is holding the touchscreen, or a second TouchGuard is running"
@@ -138,9 +211,12 @@ if [ -f "$LOG" ]; then
   fi
 fi
 
+progress "PCT|100"
 if [ "$OK" = 0 ]; then
   echo "RESULT|TouchGuard is ready|The filter is running on the detected touchscreen"
+  progress "DONE|ready"
 else
-  echo "RESULT|TouchGuard needs attention|See the failed step above"
+  echo "RESULT|TouchGuard needs attention|Failed steps: $FAILED"
+  progress "DONE|needs-attention"
 fi
 exit "$OK"

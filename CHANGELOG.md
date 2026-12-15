@@ -5,6 +5,65 @@ turned out to be wrong, and why. Kept complete on purpose: if you're
 trying to understand *why* something is built the way it is, the reason
 is usually a bug further down this file.
 
+## v3.14.5: robust status reading, Material navigation bar
+
+Bug: the daemon was running and filtering (limit 1 verified
+in the test field, suppression lines in the log, Find & Fix
+confirming ready), yet Home always showed "Couldn't check
+the filter", counters stayed 0, and Logs said the filter had
+started 0 times.
+
+Root cause: the status command used shell constructs that
+behave differently under Android toybox and some root-manager
+bridges, and the page parsed the reply strictly — one
+unexpected line or field threw the whole status away.
+
+Fix: portable status probe reading the daemon's status file,
+pidfile and exact process-name check, a clearly marked reply
+line the page scans for anywhere in the output, lenient
+parsing with per-field defaults, and one retry with a simpler
+fallback command. Started count is at least 1 while the
+daemon runs; uptime comes from the daemon's start time.
+Stop now verifies the filter actually stopped.
+
+Material navigation: opaque bar, one sliding fully-rounded
+pill indicator, instant page switching with opaque pages —
+no transparent rectangle blocks or ghosting. Other themes
+unchanged.
+
+## v3.14.4: self-healing binary, truthful status, Fix progress
+
+Bug: on some installs the filter program itself went missing.
+Home kept showing "Filter needs attention / Start filter" even
+after tapping Start (which toasted success without verifying),
+the test field let extra fingers through because no daemon was
+filtering, Find & Fix reported "ready" without fixing anything,
+and the finger-limit pill jumped back to 2 after every tap
+while the daemon obeyed the tapped value.
+
+Root causes: the fix script's running check matched its own
+shell in /proc, so it always believed the daemon was running;
+the supervisor exited silently when the binary was missing,
+with no restore from the bundled prebuilt; the fix script
+never fell back to the prebuilt after a failed build; the
+WebUI status poll forced the displayed limit to 2 whenever
+the config read was empty or stale; start/limit toasts claimed
+success without verification.
+
+Fix: launch and Find & Fix restore the bundled binary
+(prebuilt first, older fallback last) and verify its usage
+marker; daemon detection is exact (pidfile + comm match /
+pgrep -x) and never matches shells; Start, limit restart and
+Find & Fix verify daemon + virtual touchscreen before claiming
+success; Find & Fix writes live progress (percent + steps)
+that the WebUI polls into a progress bar and checklist; the
+limit is written, read back and verified, and the status
+poll never overwrites a valid selection with a default; the
+daemon derives its config/log/status directory from argv[0]
+with the standard path as fallback. Material Expressive is
+the default theme (saved choices preserved) and its CSS is
+tuned to Material 3 Expressive.
+
 ## v3.14.3: excess fingers quarantined until they themselves lift
 
 Bug: at limit 1, extra fingers were blocked while the real

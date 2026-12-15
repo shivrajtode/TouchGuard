@@ -65,7 +65,7 @@
 #include <linux/uinput.h>
 #include <sys/ioctl.h>
 
-/* Where the module lives and where scratch flags go. Overridable at build time
+/* Fallback module directory and scratch flags. Overridable at build time
  * (-DTG_MODDIR=... -DTG_TMPDIR=...) purely so the daemon can be exercised off
  * a phone; the defaults are the real paths and a normal build never sets them. */
 #ifndef TG_MODDIR
@@ -96,21 +96,47 @@
 #define PAUSE_BURST_MAX       3     /* at most this many pauses ...        */
 #define PAUSE_BURST_WINDOW_S  60    /* ... per this many seconds           */
 
-#define MAX_FINGERS_CONF TG_MODDIR "/max_fingers.conf"
-#define STALE_MS_CONF TG_MODDIR "/stale_ms.conf"
-#define STALE_PX_CONF TG_MODDIR "/stale_px.conf"
-#define TOP_ZONE_PCT_CONF TG_MODDIR "/top_zone_pct.conf"
-#define TOP_ZONE_STALE_MS_CONF TG_MODDIR "/top_zone_stale_ms.conf"
-#define WAKE_GRACE_MS_CONF TG_MODDIR "/wake_grace_ms.conf"
-#define VERBOSE_LOG_CONF TG_MODDIR "/verbose_log.conf"
-#define MAX_BLOCK_MS_CONF TG_MODDIR "/max_block_ms.conf"
-#define STALE_PAUSE_S_CONF TG_MODDIR "/stale_pause_s.conf"
+#define MAX_FINGERS_CONF "max_fingers.conf"
+#define STALE_MS_CONF "stale_ms.conf"
+#define STALE_PX_CONF "stale_px.conf"
+#define TOP_ZONE_PCT_CONF "top_zone_pct.conf"
+#define TOP_ZONE_STALE_MS_CONF "top_zone_stale_ms.conf"
+#define WAKE_GRACE_MS_CONF "wake_grace_ms.conf"
+#define VERBOSE_LOG_CONF "verbose_log.conf"
+#define MAX_BLOCK_MS_CONF "max_block_ms.conf"
+#define STALE_PAUSE_S_CONF "stale_pause_s.conf"
 #define PAUSE_STATE_FILE  TG_TMPDIR "/touchguard_pause_state"
 #define DISABLE_FLAG      TG_TMPDIR "/touchguard_disable"
 #define PID_FILE          TG_TMPDIR "/touchguard.pid"
 #define SUPERVISOR_PID_FILE TG_TMPDIR "/touchguard-supervisor.pid"
-#define STATUS_FILE       TG_MODDIR "/touchguard.status"
-#define LOG_FILE          TG_MODDIR "/touchguard.log"
+#define STATUS_FILE       "touchguard.status"
+#define LOG_FILE          "touchguard.log"
+
+/* Keep the trailing slash, including for /touchguard and ./touchguard.
+ * A bare command name has no directory, so keep the module default. */
+static char module_dir[PATH_MAX] = TG_MODDIR "/";
+
+static void set_module_dir(const char *program) {
+    const char *slash = strrchr(program, '/');
+    if (!slash) return;
+    size_t len = (size_t)(slash - program) + 1;
+    if (len >= sizeof(module_dir)) return;
+    memcpy(module_dir, program, len);
+    module_dir[len] = '\0';
+}
+
+static int module_path(char path[PATH_MAX], const char *name) {
+    int len = snprintf(path, PATH_MAX, "%s%s", module_dir, name);
+    if (len >= 0 && len < PATH_MAX) return 1;
+    errno = ENAMETOOLONG;
+    return 0;
+}
+
+static FILE *open_module_file(const char *name, const char *mode) {
+    char path[PATH_MAX];
+    return module_path(path, name) ? fopen(path, mode) : NULL;
+}
+
 /* Excess fingers are suppressed on the first over-limit frame.
  * No hysteresis: a one-frame ghost that appears above the limit
  * is exactly what should be released, and the fingers that were
@@ -145,8 +171,8 @@ static void install_signal_handlers(void) {
     sigaction(SIGINT, &sa, NULL);
 }
 
-static int read_int_config(const char *path, int def, int lo, int hi) {
-    FILE *f = fopen(path, "r");
+static int read_int_config(const char *name, int def, int lo, int hi) {
+    FILE *f = open_module_file(name, "r");
     if (!f) return def;
     int v = 0;
     int ok = (fscanf(f, "%d", &v) == 1);
@@ -285,7 +311,7 @@ static void log_flush_now(void) {
 }
 
 static void write_status_file(const char *event_dev, int max_fingers) {
-    FILE *f = fopen(STATUS_FILE, "w");
+    FILE *f = open_module_file(STATUS_FILE, "w");
     if (!f) return;
     fprintf(f, "pid=%d\nevent=%s\nmax_fingers=%d\nstarted=%lld\n",
             (int)getpid(), event_dev ? event_dev : "",
@@ -294,8 +320,9 @@ static void write_status_file(const char *event_dev, int max_fingers) {
 }
 
 static void remove_status_files(void) {
+    char path[PATH_MAX];
     unlink(PID_FILE);
-    unlink(STATUS_FILE);
+    if (module_path(path, STATUS_FILE)) unlink(path);
     virtual_slot = -1;
     virtual_btn = 0;
 }
@@ -732,6 +759,7 @@ int main(int argc, char *argv[]) {
         return 1;
     }
 
+    set_module_dir(argv[0]);
     install_signal_handlers();
 
     real_fd = open(argv[1], O_RDONLY);
@@ -763,7 +791,7 @@ int main(int argc, char *argv[]) {
     usleep(200000);
 
     /* Open log file for ring buffer flush */
-    log_fp = fopen(LOG_FILE, "a");
+    log_fp = open_module_file(LOG_FILE, "a");
     if (!log_fp) {
         fprintf(stderr, "cannot open log: %s\n", strerror(errno));
         do_cleanup();

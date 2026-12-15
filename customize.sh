@@ -199,7 +199,7 @@ chmod -R 755 "$MODPATH/webroot" 2>/dev/null
 [ -f "$MODPATH/top_zone_pct.conf" ]      || echo "15"   > "$MODPATH/top_zone_pct.conf"
 [ -f "$MODPATH/top_zone_stale_ms.conf" ] || echo "1500" > "$MODPATH/top_zone_stale_ms.conf"
 [ -f "$MODPATH/wake_grace_ms.conf" ]     || echo "6000" > "$MODPATH/wake_grace_ms.conf"
-[ -f "$MODPATH/theme.conf" ]             || echo "glass" > "$MODPATH/theme.conf"
+[ -f "$MODPATH/theme.conf" ]             || echo "expressive" > "$MODPATH/theme.conf"
 [ -f "$MODPATH/verbose_log.conf" ]       || echo "0" > "$MODPATH/verbose_log.conf"
 [ -f "$MODPATH/update_dismissed.conf" ]  || echo "0" > "$MODPATH/update_dismissed.conf"
 

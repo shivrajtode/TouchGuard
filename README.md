@@ -1,6 +1,6 @@
 <p align="center"><img src="logo.svg" width="128" alt="TouchGuard"></p>
 
-# TouchGuard v3.14.3
+# TouchGuard v3.14.5
 
 **Stops phantom touches on your screen — without you feeling a thing.**
 
@@ -17,8 +17,24 @@ permission watching what you do. It works at the lowest level Android
 has for touch input, filtering right there before anything else even
 gets a chance to see the fake touches.
 
-## What's new in v3.14.3
+## What's new in v3.14.5
 
+- **Status shows the running filter.** Robust status reading
+  on every root manager, truthful counters and start count.
+- **Material navigation bar.** Opaque bar, one sliding pill
+  indicator, no transparent blocks or page ghosting.
+- **Self-healing filter program.** If the binary ever goes
+  missing or breaks, TouchGuard restores the bundled one by
+  itself at start and in Find & Fix — no Termux, no reinstall.
+- **Truthful status.** Start and Find & Fix verify the daemon
+  and virtual touchscreen are really running before saying
+  the filter started or is ready.
+- **Find & Fix progress.** Live progress bar and checklist
+  while it checks and repairs, ending with a clear result.
+- **Limit selector stays put.** The saved limit is read back
+  and verified; the display no longer jumps back to 2.
+- **Material Expressive by default.** Tuned to the Material 3
+  Expressive look; all five themes kept, saved choice preserved.
 - **Ghost fingers stay blocked after your finger lifts.** At a
   limit of 1, extra fingers were blocked while your finger stayed
   down, but when you removed it, still-down ghost fingers came
@@ -70,7 +86,7 @@ gets a chance to see the fake touches.
 
 ## Install
 
-1. Download `TouchGuard-v3.14.3.zip` from
+1. Download `TouchGuard-v3.14.5.zip` from
    [Releases](../../releases)
 2. Flash it from your root manager's Modules tab, same as any other
    module

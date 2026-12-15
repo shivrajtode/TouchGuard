@@ -1,7 +1,7 @@
 {
-  "version": "v3.14.3",
-  "versionCode": 38,
-  "zipUrl": "https://github.com/shivrajtode/TouchGuard/releases/download/v3.14.3/TouchGuard-v3.14.3.zip",
+  "version": "v3.14.5",
+  "versionCode": 40,
+  "zipUrl": "https://github.com/shivrajtode/TouchGuard/releases/download/v3.14.5/TouchGuard-v3.14.5.zip",
   "changelog": "https://raw.githubusercontent.com/shivrajtode/TouchGuard/main/LATEST.md",
-  "summary": "Excess/ghost fingers now stay blocked until they themselves lift. When your real finger lifted first, a still-down ghost used to come alive and touches kept coming and going. Now admission is decided at touch-down: ghosts stay quarantined until they lift, and your next real finger works even while they are still down. Ready binary included, no Termux needed. Updating keeps your on/off state and settings \u2014 if it was on, it stays on."
+  "summary": "Home now shows the filter as on when it is really running: status reading is robust on every root manager, with truthful counters and start count. Material navigation bar with one sliding pill indicator, no transparent blocks or page ghosting. Self-healing binary, verified Start/Fix with live progress, limit selector stays put, Material Expressive default (all themes kept). No Termux needed. Updating keeps your on/off state and settings."
 }
